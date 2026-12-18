@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.suite/
+.loomspan-suite/
+reports/
+.env
+.env.*
+*kubeconfig*
+.kube/
+k3s.yaml
+*.key
+*.pem
+credentials*
+secrets/

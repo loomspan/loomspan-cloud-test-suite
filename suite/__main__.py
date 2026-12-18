@@ -1,0 +1,74 @@
+import argparse
+import json
+import signal
+import sys
+
+from . import fixtures
+from .environment import Environment, locked
+from .report import Report, reason
+from .runner import SCENARIOS, run, select
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse normally quotes rejected arguments verbatim.
+        super().error("invalid arguments, see --help")
+
+
+def main(argv=None):
+    parser = Parser(prog="python3 -m suite", description="Manage local disposable K3s fixtures.")
+    commands = parser.add_subparsers(dest="operation", required=True)
+    for action in ("provision", "attach", "inspect", "install", "reset", "destroy"):
+        command = commands.add_parser(action)
+        command.add_argument("name")
+        if action == "provision":
+            command.add_argument("--nodes", type=int, default=1)
+        if action == "attach":
+            for key in ("server", "cluster", "marker"):
+                command.add_argument("--" + key, required=True)
+    command = commands.add_parser("run")
+    command.add_argument("--name", help="reuse an existing environment")
+    command.add_argument("--retain-on-failure", action="store_true")
+    choice = command.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--scenario", choices=SCENARIOS)
+    choice.add_argument("--group", choices=sorted({s.group for s in SCENARIOS.values()}))
+    choice.add_argument("--all", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        with locked():
+            if args.operation == "run":
+                chosen = select(args.scenario, args.group)
+                report = Report()
+                print(report.path, flush=True)
+                try:
+                    return run(report, chosen, args.name, args.retain_on_failure)
+                except (Exception, KeyboardInterrupt) as exc:
+                    report.data["error"] = reason(exc)
+                    report.finish()
+                    raise
+            env = Environment(args.name)
+            if args.operation == "provision":
+                env.provision(args.nodes)
+            elif args.operation == "attach":
+                env.attach(args.server, args.cluster, args.marker)
+            elif args.operation == "inspect":
+                print(json.dumps(env.verify(), indent=2))
+            elif args.operation == "install":
+                fixtures.install(env)
+            elif args.operation == "reset":
+                fixtures.reset(env)
+            else:
+                env.destroy()
+            return 0
+    except (Exception, KeyboardInterrupt) as exc:
+        print(reason(exc), file=sys.stderr)
+        return 1
+
+
+def interrupt(*_):
+    raise KeyboardInterrupt()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, interrupt)
+    sys.exit(main())
