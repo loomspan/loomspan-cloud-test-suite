@@ -77,7 +77,7 @@ upgrade may use either baseline mode.
 ### Use a published version
 
 Use source published, version and bundles as shown below, with authenticated
-archive pins. This path never invokes a source build. Do not combine the
+archive pins. This path never builds the selected Cloud release. Do not combine the
 two sets of inputs. Both modes verify the same package and installation
 contracts, and attachment compares the original selected identity.
 
@@ -146,6 +146,59 @@ It never contacts a real development installation.
 
 ```sh
 LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local.GuestLive -v
+```
+
+## Authenticated guest
+
+Use the [local prerequisites](#local-prerequisites) and the same private
+selection file. For checkout, supply only source and candidate. Published
+selection requires version, pinned bundles and **both** pinned OCI archives.
+No site fields are accepted. For either selection, keep a trusted Cloud
+checkout at `../loomspan-cloud` beside this suite and install the Go
+toolchain pinned by its platform/go.mod (currently Go 1.26.5). Allow
+public Go module and toolchain downloads for the build or prepopulate the
+cache. The suite builds Cloud's deploy/k3s/testissuer and a guest HTTP
+client in a private temporary directory independently of the selected
+backend and engine images.
+
+```sh
+python3 -m suite cloud authenticated --config /private/local.json
+```
+
+The guest uses three fresh encrypted Longhorn RWO claims for PostgreSQL,
+backend data including SQLite history, and guarded engine traces. Backend
+and engine trace storage are separate for these API checks. The backend
+initializes history and runs its embedded PostgreSQL migrations. The suite
+checks schema, dm-crypt, restricted engine readiness, and a credentialed
+Engine Console Probe for the current Pod and JVM. The fixture serves HTTPS
+JWKS on a guest-only Service. Only its public CA reaches the backend,
+separate from PostgreSQL verify-full trust. The guest client mints
+five-minute bearer tokens inside the issuer Pod on demand and calls the
+private backend Service over the isolated guest network.
+
+A **zero exit** requires a complete `local-authenticated` report and destroyed
+guest. Look for the selected release, issuer signing key fingerprint,
+401 for missing and invalid credentials, owner create 201, retry 200 with
+stable identity, nonowner 404 and follow-up owner status 200. A trusted
+in-process scenario holding the suite lock can call
+`run_local(report, config, authenticated=True, consumer=callback)` from
+suite.local. The callback receives a synchronous session with
+`status()` and `request(user, method, path, body=None)` for Cloud v1. Raise
+on failure. Keep responses private. Access expires when the callback returns.
+
+On failure inspect the first failing step and its blocked dependents in
+the printed report. Check toolchain, archive pins, storage, migrations,
+issuer trust and engine identity at the indicated stage. After interrupted
+cleanup retry `python3 -m suite destroy cloud-RUN` using only that report's
+environment name. Each run starts fresh. No hosted sign-in, node eligibility,
+installer, publication or network release evidence is awarded. The separate
+local rehearsal and qualification commands still return nonzero.
+
+To verify two independent runs with fresh signing keys and cluster identities
+on an authorized local Docker/KVM host, use the retained checkout candidate.
+
+```sh
+LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_authenticated.GuestLive -v
 ```
 
 ## External prerequisites

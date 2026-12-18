@@ -130,6 +130,12 @@ Longhorn, PostgreSQL, TLS and the selected guard. This path needs no
 developer cluster or site operator. Expect a nonzero result identifying
 the missing external authentication and public connectivity controls.
 
+Run `python3 -m suite cloud authenticated --config /private/local.json`
+with the same selection, a trusted sibling Cloud checkout and its Go
+toolchain. The [authenticated guest](CLOUD.md#authenticated-guest) checks
+owner access, nonowner denial and credential rejection before teardown.
+A zero exit applies only to this local fixture.
+
 Run `python3 -m suite cloud qualify --config /private/local.json` with the
 same selection and a local Go toolchain to exercise isolated TCP, UDP and
 packaged startup checks. The private report lists remaining release blockers

@@ -1,0 +1,95 @@
+// Guest-only HTTP transport. Neither bearer tokens nor mint output leave the VM.
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+func main() {
+	if len(os.Args) != 3 {
+		os.Exit(1)
+	}
+	ip, user := os.Args[1], os.Args[2]
+	if !strings.HasPrefix(ip, "10.43.") || net.ParseIP(ip).To4() == nil {
+		os.Exit(1)
+	}
+	transport := &http.Transport{}
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if user == "jwks" {
+		ca, err := os.ReadFile("/run/issuer.pem")
+		pool := x509.NewCertPool()
+		const host = "test-issuer.default.svc.cluster.local"
+		if err != nil || !pool.AppendCertsFromPEM(ca) {
+			os.Exit(1)
+		}
+		transport.TLSClientConfig = &tls.Config{RootCAs: pool, ServerName: host}
+		req, err := http.NewRequest("GET", "https://"+ip+":8443/auth/v1/.well-known/jwks.json", nil)
+		if err != nil {
+			os.Exit(1)
+		}
+		req.Host = host + ":8443"
+		resp, err := client.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			os.Exit(1)
+		}
+		defer resp.Body.Close()
+		var doc struct {
+			Keys []struct{ Kty, Crv, X, Y string }
+		}
+		if json.NewDecoder(resp.Body).Decode(&doc) != nil || len(doc.Keys) != 1 {
+			os.Exit(1)
+		}
+		k := doc.Keys[0]
+		if k.Kty != "EC" || k.Crv != "P-256" || k.X == "" || k.Y == "" {
+			os.Exit(1)
+		}
+		fmt.Printf("%x", sha256.Sum256([]byte(k.X+"."+k.Y)))
+		return
+	}
+	var in struct {
+		Method, Path string
+		Body         json.RawMessage
+	}
+	if json.NewDecoder(os.Stdin).Decode(&in) != nil || !strings.HasPrefix(in.Path, "/api/cloud/v1/") {
+		os.Exit(1)
+	}
+	req, err := http.NewRequest(in.Method, "http://"+ip+":8080"+in.Path, bytes.NewReader(in.Body))
+	if err != nil {
+		os.Exit(1)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	switch user {
+	case "missing":
+	case "invalid":
+		req.Header.Set("Authorization", "Bearer invalid")
+	case "owner", "nonowner":
+		token, err := exec.Command("kubectl", "--request-timeout=10s", "exec", "test-issuer", "--", "/fixture/tool", "mint", "-dir", "/fixture/state", "-user", user).Output()
+		if err != nil {
+			os.Exit(1)
+		}
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
+	default:
+		os.Exit(1)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	fmt.Println(resp.StatusCode)
+	if _, err := io.Copy(os.Stdout, resp.Body); err != nil {
+		os.Exit(1)
+	}
+}

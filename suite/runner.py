@@ -131,11 +131,14 @@ def execute(report, batch, name, retain):
         raise KeyboardInterrupt()
 
 
-CLOUD = ("build", "local", "qualify", "install", "compose", "attach", "fault-initialize", "fault-reconcile",
+CLOUD = ("build", "local", "authenticated", "qualify", "install", "compose", "attach", "fault-initialize", "fault-reconcile",
          "fault-recover", "retry", "worker", "maintenance", "recover")
 
 
 def run_cloud(report, case, config):
+    if case == "authenticated":
+        from .local import run_local
+        return run_local(report, config, authenticated=True)
     if case == "qualify":
         from .qualification import qualify
         return qualify(report, config)
