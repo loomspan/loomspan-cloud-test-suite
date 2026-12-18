@@ -18,6 +18,56 @@ from suite.virtual import VirtualMachine, capacity
 
 
 class LocalTests(unittest.TestCase):
+    def test_isolated_receiver_correlation(self):
+        from suite.guest_checks import sockets
+        from unittest.mock import Mock
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
+                patch("suite.guest_checks.subprocess.run"), \
+                patch("suite.guest_checks.fingerprint", return_value="a"*64), \
+                patch("suite.guest_checks.wait"):
+            work = Path(home)
+            (work/"fixture").write_bytes(b"fixture")
+            for result in ("timeout", "dead", "delivery", "connected", "restarted", "unknown"):
+                with self.subTest(result=result):
+                    report = Report()
+                    lab = Mock(work=work, node={"name": "test"})
+                    status = dict(nodeInfo=dict(architecture="amd64", kernelVersion="6",
+                                  containerRuntimeVersion="containerd"), podIP="10.42.0.3",
+                                  containerStatuses=[dict(restartCount=int(result == "restarted"))])
+                    lab.get.return_value = dict(status=status)
+                    logs, clients = [], []
+
+                    def kube(*args, **kwargs):
+                        if "logs" in args:
+                            return "\n".join(logs).encode()
+                        if "cat" in args:
+                            return b"a"*64
+                        if "/bin-test/test" not in args:
+                            return b""
+                        protocol, addr, nonce = args[-3:]
+                        clients.append(args[4])
+                        if "protected" in args and result != "delivery":
+                            return b"timeout" if result == "restarted" else result.encode()
+                        if result == "dead":
+                            return b"unknown"
+                        logs.append(" ".join((protocol, addr.split(":")[1], nonce)))
+                        return b"timeout" if result == "delivery" and "protected" in args else b"echo"
+
+                    lab.kube.side_effect = kube
+                    if result == "timeout":
+                        sockets(lab, report)
+                        self.assertEqual(clients, ["control", "protected", "control"]*4)
+                    else:
+                        with self.assertRaises(Error):
+                            sockets(lab, report)
+                        if result in ("connected", "delivery"):
+                            self.assertIn("incident", json.loads(report.path.read_text()))
+                            self.assertEqual(clients, ["control", "protected"])
+                        else:
+                            self.assertNotIn("incident", report.data)
+                            self.assertEqual(report.data["fixture"]["attempts"][0]["status"],
+                                             "inconclusive")
+
     def test_no_target_or_operator(self):
         with patch("suite.local.select") as select:
             for key in ("operator", "kubeconfig", "server", "node", "context", "profile",
@@ -160,7 +210,17 @@ class GuestLive(unittest.TestCase):
                 original = sentinel.read_bytes()
                 report = Report()
                 with patch.dict(os.environ, KUBECONFIG=str(sentinel)):
-                    self.assertEqual(run_local(report, config), 1)
+                    from suite.runner import run_cloud
+                    print(report.path, flush=True)
+                    self.assertEqual(run_cloud(report, "qualify", config), 1)
+                    self.assertEqual(len(report.data["gates"]), 6)
+                    self.assertEqual(len(report.data["fixture"]["attempts"]), 4)
+                    for row in report.data["fixture"]["attempts"]:
+                        self.assertEqual(row["status"], "pass")
+                        self.assertEqual(row["capture"], "complete")
+                        self.assertTrue(row["before"]["received"] and row["after"]["received"])
+                        self.assertFalse(row["protected"]["received"])
+                    self.assertNotIn("incident", report.data)
                 self.assertEqual(before, observe())
                 self.assertEqual(original, sentinel.read_bytes())
                 group, = report.data["environments"]

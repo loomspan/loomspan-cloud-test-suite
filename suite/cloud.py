@@ -99,6 +99,12 @@ def infrastructure(observation, profile, release):
                 and not any(ip in n for n in networks), "independent-public")
 
 
+def public_hostname(host):
+    return (isinstance(host, str) and len(host) <= 253 and
+            re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)
+            and not host.endswith((".localhost", ".local", ".invalid")))
+
+
 class Target:
     def __init__(self, config, release, case, run):
         self.config, self.release, self.case, self.run = config, release, case, run
@@ -112,7 +118,8 @@ class Target:
         self.host = valid(config["hostname"], NAME)
         self.issuer = valid(config["issuer"], NAME)
         self.nodes = config["nodes"].copy()
-        check(self.nodes and (self.shared or len(self.nodes) == 1), "topology")
+        check(self.nodes and (self.shared or case.startswith("qualify-") or len(self.nodes) == 1),
+              "topology")
         for name, node in self.nodes.items():
             valid(name, NAME)
             valid(node["uid"], UID)
@@ -134,10 +141,7 @@ class Target:
         for key in ("Private", "DNS", "NFS", "PublicHost", "ProbeImage"):
             require(p.get(key), key)
         host = require(self.config.get("publicControl"), "public-control-disabled")
-        check(isinstance(host, str) and len(host) <= 253 and
-              re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", host)
-              and not host.endswith((".localhost", ".local", ".invalid"))
-              and host == p["PublicHost"], "public-control-hostname")
+        check(public_hostname(host) and host == p["PublicHost"], "public-control-hostname")
         check(host != self.host.rstrip(".")
               and p["ProbeImage"] == self.release.images["backend"], "profile-controls")
 
@@ -179,7 +183,7 @@ class Target:
                   and info["kubeletVersion"] == spec["version"], "node")
         return nodes
 
-    def site(self, action, **inputs):
+    def site(self, action, observe=None, **inputs):
         self.pin(write=action not in ("inspect", "snapshot", "handler", "credentials", "image-platform"))
         payload = dict(run=self.run, case=self.case, cluster=self.cluster, context=self.context,
                        nodes=self.nodes, hostname=self.host, images=self.release.images,
@@ -187,6 +191,9 @@ class Target:
                        lease=self.config.get("lease"), **inputs)
         result = json.loads(process([self.operator, action], self.env,
                                     json.dumps(payload).encode(), timeout=1200))
+        if observe is not None:
+            # Examine possible delivery before discarding an incomplete envelope.
+            observe(result)
         check(result["cluster"] == self.cluster and result["run"] == self.run, "site-target")
         return result
 

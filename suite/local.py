@@ -386,6 +386,23 @@ class Local:
         return dict(revision=revision, ports=[8080, 2049], control="reachable",
                     guarded="unreachable", scope="local-tcp-fixtures")
 
+    def qualify(self, report):
+        from .guest_checks import sockets
+        return sockets(self, report)
+
+    def startup(self):
+        from .guest_checks import startup
+        return startup(self)
+
+    def privileges(self):
+        raw = self.kube("-n", "loomspan-engine", "exec", "suite-launcher", "--",
+                        "cat", "/proc/1/status")
+        fields = dict(line.split(":", 1) for line in raw.decode().splitlines() if ":" in line)
+        check(fields["Uid"].split() == ["10001"]*4 and fields["NoNewPrivs"].strip() == "1"
+              and fields["Seccomp"].strip() == "2" and int(fields["CapEff"], 16) == 0,
+              "engine-privileges")
+        return dict(uid=10001, capabilities=[], seccomp="filter", noNewPrivileges=True)
+
     def engine_probe(self):
         """Isolated image test only. Never label a node or publish an engine service."""
         ns = "loomspan-engine"
@@ -493,12 +510,14 @@ class Local:
         return results
 
 
-def run_local(report, config):
+def run_local(report, config, qualify=False):
     env = VirtualMachine("cloud-" + report.id)
     names = ("release", "cluster", "network", "administrator", "workloads", "ingress",
              "certificates", "tls", "database", "prepare", "sandbox", "engine-probe",
              "storage", "volumes", "check",
              "offline-preflight", "auth", "public-control", "verify-nodes", "initialize", "smoke")
+    if qualify:
+        names = tuple("fixture" if n == "sandbox" else n for n in names) + ("startup", "privileges")
     steps = {key: dict(scenario=key, status="skipped", reason="blocked") for key in names}
     group = dict(name=env.name, steps=list(steps.values()), cleanup="pending",
                  configuration=dict(cluster="CLOUD.md#local-prerequisites",
@@ -523,7 +542,7 @@ def run_local(report, config):
             step.update(status="pass", reason="verified", evidence=evidence)
         except (Exception, KeyboardInterrupt) as exc:
             step.update(status="unmet" if isinstance(exc, Missing) else "fail", reason=reason(exc))
-            if isinstance(exc, KeyboardInterrupt):
+            if isinstance(exc, KeyboardInterrupt) or "incident" in report.data:
                 raise
         finally:
             step.update(ended=now())
@@ -562,8 +581,15 @@ def run_local(report, config):
                 execute("tls", lab.tls, ("certificates", "ingress", "administrator"))
                 execute("database", lab.database, ("certificates", "administrator"))
                 execute("prepare", lab.prepare)
-                execute("sandbox", lab.sandbox, ("prepare", "administrator"))
-                execute("engine-probe", lab.engine_probe, ("sandbox", "certificates", "workloads"))
+                if qualify:
+                    execute("fixture", lambda: lab.qualify(report), ("prepare", "administrator"))
+                    execute("startup", lab.startup, ("prepare", "administrator", "workloads"))
+                    execute("engine-probe", lab.engine_probe,
+                            ("prepare", "administrator", "certificates", "workloads"))
+                    execute("privileges", lab.privileges, ("engine-probe",))
+                else:
+                    execute("sandbox", lab.sandbox, ("prepare", "administrator"))
+                    execute("engine-probe", lab.engine_probe, ("sandbox", "certificates", "workloads"))
                 execute("storage", lab.storage, ("network",))
                 execute("volumes", lab.volumes, ("storage",))
                 execute("check", lab.check, ("prepare", "network"))

@@ -362,3 +362,168 @@ Cloud release behavior. The entire matrix of local/public, native Linux
 amd64/arm64, emulation where used, fresh, attach, compose, failure,
 maintenance, rollback and replacement runs still requires configured evidence.
 Public callback and outbound qualification remain separate.
+
+## Outbound qualification
+
+```sh
+python3 -m suite cloud qualify --config /private/local.json
+```
+
+Use the mode 0600 checkout candidate or published selection above. The default
+is the isolated KVM rehearsal. Install Go locally for this command. It compiles
+the standard-library-only fixture in a temporary directory with dependency
+downloads disabled. It transfers the binary into three unprivileged guest
+pods using emptyDir. No addresses come from input. The clients use only the
+owned echo pod's IPv4 address on TCP and UDP 8080 and 2049. Each protected
+attempt has two bracketing random challenge echoes and a continuous receiver
+log. A timeout alone cannot prove denial. The 2049 echo only tests the port.
+The packaged launcher must exit 78 with its marker diagnostic for omitted
+runtime and stale marker. The live engine must serve snapshot readiness
+and run under UID 10001, seccomp, NoNewPrivs and no effective capabilities.
+These are isolated component observations. They leave installed checks open.
+
+Read `gates.1` through `gates.6` in the printed report. The local and evidence
+arrays use JSON pointers into this report. Join checks to the environment
+of the same name, the top-level run and release, or for the guest to the
+release, cluster and administrator steps and fixture observations. A source
+run references the private installer report in the same directory. A missing,
+inconclusive, simulated, failed or interrupted observation stays outstanding.
+Only complete installed observations with successful cleanup and compatible
+installer workflows remove gaps. Any gap means a nonzero exit. If incident
+appears, stop using that installation, preserve the private evidence and
+escalate the path to the Cloud owner. Never infer a release decision from a
+suite pass. Real installed and external evidence remains required.
+
+### Designated integration configuration
+
+Use a separate private file only with authority to release each allocation.
+
+```sh
+python3 -m suite cloud qualify --config /private/qualification.json
+```
+
+Start with the selected build fields, add `"mode": "integration"`, the
+authorized `publicControl` hostname, an `authorizedReceivers` array of approved
+64-character lowercase hex receiver-set IDs, and two optional maps named
+`allocations` and `installers`. Missing entries stay open. Example structure
+with no allocated targets follows.
+
+```json
+{
+  "mode": "integration",
+  "source": "checkout",
+  "candidate": "32_LOWERCASE_HEX_RUN_ID",
+  "publicControl": "probe.example",
+  "authorizedReceivers": [],
+  "allocations": {},
+  "installers": {}
+}
+```
+
+Each allocation is a dedicated disposable installed test target with the
+site fields above, a trusted installation identity as for attach, a unique
+cluster and lease, `dedicated: true`, `authorizedIngress` exactly equal to
+hostname, the same publicControl, `receiver` equal to an approved set ID,
+and `clients` mapping enabled client IDs (SHA256) to independently pinned
+`credentials` and `initialization` evidence digests. The operator must map
+all IDs only to explicitly approved fixtures, real DNS names, ingress,
+credential classes and non-sensitive test data. No arbitrary destination,
+redirect, credential or shell command is accepted as a probe. Reserve all
+dependencies exclusively. Never use shared, customer or production systems.
+
+Use slot `single.healthy` or `multi.healthy` for compatible installed checks
+with public ingress and a public DNS hostname. The suite rejects local
+hostnames in these slots before contacting the site. Reserve a fresh application namespace in the healthy
+target's smoke configuration, including its pack, pin, invocation and expected
+result. The suite stages, publishes and invokes it. Retain site routing records
+for the action that follows. Match the supplied namespace and independently
+observed publication revision and version SHA256 values. Use `single.local`
+or `multi.local` with a .localhost
+hostname and local ingress. The separate external control is still required.
+Single means one pinned node and multi requires at least two. For each
+transition, startup, quiet, first and reject check use its full key from
+the local report as the dedicated slot (for example
+`multi.first.reschedule.unavailable`). Set purpose to `qualify-` plus slot,
+including in the allocator annotation. The operator must own all subordinate
+test fixtures under that same lease, including isolated family-rejection
+fixtures. Keep the pinned IPv4 management cluster available for validation.
+Claims are one-use and exclusive. Restore disruptive changes even on errors,
+then release the owned environment. For failed cleanup reconcile only the
+named allocation, cluster and run with the site owner.
+
+### Qualification operator actions
+
+Extend the trusted site operator above. The ordinary inspect, handler,
+image-platform, claim and release contracts still apply. Before each probe,
+`qualification-owner` must return current holder (run), lease and purpose.
+For every `qualify` action atomically verify the same ownership, run, pinned
+topology and scope before doing any work. Each request adds build (selected
+evidence), policy (digest), receiver and probe. Probe contains kind, path,
+variant, attempt and control. Use the last two independent random hex
+challenges for this operation only. Derive the actual fixture, placement
+and observations from the site. Never return expected values as observations.
+
+Before publication, `qualification-watch` receives the probe plus its
+namespace. Start scoped observation and return run, cluster, holder and
+attempt. Finish the capture on the matching qualify action. Always stop
+unfinished captures on release.
+
+Return run, cluster, holder, lease, attempt, the measured baseline identity
+and inventory matching the installation and inspect result, controller
+(available or unavailable during the attempt), coverage (installed or
+simulated), and facts. For any delivery to a customer-reachable private
+path stop immediately and return a JSON result with privateDelivery true
+even if other fields are incomplete. Include client, received and destination
+observations when available. Do not suppress incidents behind a process
+error. Keep secrets, bodies, raw logs and private URLs off both streams.
+
+The field names and allowed measurements for each kind are defined in
+[`expected` and `evaluate`](suite/qualification.py). The operator must collect
+the following evidence.
+
+| Kind | Action and observations |
+| --- | --- |
+| private, enforcement, first, loopback-callback | Run a reachable control and one guarded attempt. Report fixture equal to path, requested and destination SHA256 references over fixture, address, port and transport, clientAttempt and receiverAttempt equal to attempt, window complete, control with destination, nonce equal to control challenge and received true. Report guarded received and client (denied, timeout with dropAttempt, connected, authentication-rejected or echo). Include translation with attempt, before and after references for Services, enforcement and changed destinations. Use direct NFS and controlled metadata fixtures only. |
+| public | Resolve publicControl through profile DNS. Return queried, resolver, address and answer, protocol, port, receiver ID, the same stage references, client echo, received true and both receiverNonce and echo equal to attempt. Hash the UTF-8 string joining receiver ID, lowercase protocol, IPv4 and decimal port with vertical bars for destination. Use real public IPv4 receivers outside excluded ranges and TCP 80/443 or UDP 53. |
+| platform, transition | Observe actual identities, TLS, caller and port decisions, Traefik routing, authenticated readiness with backend down, publication and invocation, CronJob lineage and expired and retained records. Match cronUID and jobOwner hashes. Verify traceBefore and traceAfter across Longhorn remount or relocation against the volume digest. |
+| https | Invoke through public ingress with the requested credential class from extension and external client. Record both statuses, extensionAttempt and externalAttempt, hostname, verified TLS, routing and observed node address sharing. |
+| enforcement, clients | Observe the selected source and final private destination, redirect and changing DNS chain where requested, and newly vetted extension with unchanged engine and policy. Return enabled inventory and links keyed by client ID with credentials and initialization evidence digests, exact release, ambient credential result and customerPackets count. |
+| startup, quiet, first | Observe complete process and traffic windows, positive process or packet controls and specified failure stage. Record the first protected invocation under the requested controller condition. For placement transitions include podBefore and podAfter SHA256 of UIDs, nodeBefore and nodeAfter for moves and distinct epochBefore and epochAfter digests for restart or recovery. Restore normal service before return. |
+| operability, reject | Measure privileges, local-only serving and effective handler, rules and controls for every node by name. Run the selected installer check against a dedicated IPv6-only fixture with IPv6 DNS and a dual-stack fixture with approved IPv4 DNS and dual Service CIDRs. Record binary (host bundle SHA256), observed families, DNS family, exit, complete IPv4 inventory diagnostic and mutations. Suite-side refusal alone cannot qualify. |
+
+For platform operations (except loopback callback), backend-down and https,
+include `stages` keyed by path, or by external and extension for the paired
+requests. Each stage needs clientAttempt, receiverAttempt, requested,
+destination and window as above. Include translation on changed addresses
+and for all Traefik and paired ingress requests. Both callers must reach
+the same final destination through the same requested ingress address.
+Compute both address references independently of caller and credential.
+Client links must also establish that the
+platform credential is unavailable to extension inputs and SDK defaults.
+Keep each replacement or moved engine running through the final health
+check so its pod UID and placement can be independently verified. Exclude
+port 2049 on both transports and all guard-reserved addresses from public
+echo fixtures. Report any successful private or NFS connection on an
+eligible node immediately, including which path was reached.
+
+### Installer reuse
+
+Key installers by full check ID, for example `single.installer.compose.amd64`.
+Each value may supply a `prior` array and a `site`. Each prior entry gives the
+private run ID and an independently pinned conditions object containing
+inventory (the complete inventory step evidence array), profile, policies
+and revision (from the installation identity). Only a passing report for
+that case, exact release and matching environment with successful release
+and complete workflow-specific evidence is reusable. Keep source reports
+private and immutable. Do not derive expected conditions from an untrusted
+report. Rejected prior entries leave gaps when no new allocation is available.
+
+For fallback, site is a fresh clean disposable installer configuration as
+above, with the ordinary workflow purpose and matching architecture. Use
+the same architecture on the admitted worker and any replacement cluster.
+Include dedicated, authorizedIngress, publicControl and receiver on every target,
+including replacement. It inherits the top-level release selection. Keep
+upgrade inputs separate. The suite runs only uncovered workflows through
+the standard installer runner and links their separate reports. A failed
+workflow halts the sequence. Review node, path, mutations, restoration and
+cleanup evidence in the linked report before retrying with new allocations.

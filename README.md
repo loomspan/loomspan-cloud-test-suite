@@ -2,7 +2,7 @@
 
 This repository will host repeatable integration tests for Loomspan Cloud. The first scenarios support V1 installer and outbound network qualification. Future scenarios can reuse the same environments for REST, MCP, browser, authentication, authorization, publication, execution, storage and recovery tests.
 
-**Status** — The local K3s fixture runner, checkout build and [isolated Cloud rehearsal](CLOUD.md#local-prerequisites) are available. Full installation and recovery need a designated test site and its operator integration. No selected release has been qualified here. Network qualification remains planned.
+**Status** — The local K3s fixture runner, checkout build, [isolated Cloud rehearsal](CLOUD.md#local-prerequisites) and [outbound qualification suite](CLOUD.md#outbound-qualification) are available. Full installation, recovery and external qualification need a designated test site and its operator integration. All six Cloud release gates remain open.
 
 ## Initial tickets
 
@@ -129,6 +129,11 @@ Run `python3 -m suite cloud local --config /private/local.json` to
 Longhorn, PostgreSQL, TLS and the selected guard. This path needs no
 developer cluster or site operator. Expect a nonzero result identifying
 the missing external authentication and public connectivity controls.
+
+Run `python3 -m suite cloud qualify --config /private/local.json` with the
+same selection and a local Go toolchain to exercise isolated TCP, UDP and
+packaged startup checks. The private report lists remaining release blockers
+for each gate. Local qualification always leaves external checks open.
 
 Use `python3 -m suite cloud install --config /private/install.json` to retain a
 verified test installation, or `python3 -m suite cloud compose --config /private/compose.json`

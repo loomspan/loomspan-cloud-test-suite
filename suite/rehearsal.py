@@ -25,6 +25,7 @@ def fault(target, operation, app=None, handles=None):
     check(not target.shared, "dedicated")
     node, = target.nodes
     target.promote()
+    revision = target.revision
     before = target.site("snapshot")["resources"]
     check(before, "snapshot")
     if app:
@@ -44,9 +45,11 @@ def fault(target, operation, app=None, handles=None):
     finally:
         target.site("restore-private", node=node)
         target.promote()
+        check(target.revision == revision, "revision-drift")
         if app:
             app.verify()
     return dict(node=node, path="private", control="inconclusive", rejection="observed",
+                revision=revision, restoredRevision=target.revision,
                 restored=True, mutations=len(log["events"]))
 
 
@@ -83,7 +86,7 @@ def worker(target, app):
     target.set_profile(worker["profile"])
     inventory = target.inventory(clean=False)
     target.admin(name)
-    target.promote()
+    promotion = target.promote()
     before = target.health()
     app.verify()
     old = before["workloads"]["engine"]["pod"]
@@ -91,7 +94,8 @@ def worker(target, app):
     after = target.health()
     check(after["workloads"]["engine"]["pod"] != old, "engine-not-replaced")
     app.verify()
-    return dict(inventory=inventory, before=before, after=after)
+    return dict(inventory=inventory, before=before, after=after, promotion=promotion,
+                quarantined=uid(observed))
 
 
 def maintenance(target, app, upgrade):

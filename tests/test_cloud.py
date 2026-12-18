@@ -303,7 +303,8 @@ class CloudTests(unittest.TestCase):
             container = dict(name=name, image=image, env=env, volumeMounts=mounts)
             if engine and self.bad != "launcher":
                 container["command"] = ["/app/guard-launch.sh"]
-            spec = dict(containers=[container], runtimeClassName="loomspan-guard", nodeName="server",
+            placement = getattr(self, "engine_node", "server") if engine else "server"
+            spec = dict(containers=[container], runtimeClassName="loomspan-guard", nodeName=placement,
                         nodeSelector={GUARD: self.revision[:60]},
                         volumes=[dict(name=c, persistentVolumeClaim=dict(claimName=c)) for c in claims])
             if kind == "pods":
@@ -431,7 +432,16 @@ class CloudTests(unittest.TestCase):
             launch.return_value.stdout = b"1.0.0\n"
             conn.return_value.request.side_effect = self.http
             self.reply = conn.return_value.getresponse.return_value
-            return self.invoke(self.cfg, case, status)
+            group = self.invoke(self.cfg, case, status)
+            if status == 0 and case not in ("install", "attach"):
+                # Every successful disposable installer workflow must remain
+                # consumable by qualification without weakening its assertions.
+                from suite.installer_checks import validate
+                conditions = {k: group["identity"][k] for k in ("profile", "policies", "revision")}
+                conditions["inventory"] = group["steps"][1]["evidence"]
+                validate(dict(run="test", status="pass", environments=[group]), "test",
+                         group["identity"]["release"], case, "amd64", conditions)
+            return group
 
     def test_public_control_requires_explicit_matching_opt_in(self):
         for host in (None, True, "another.example", "http://probe.example", "probe.example:443",
