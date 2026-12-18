@@ -2,7 +2,7 @@
 
 This repository will host repeatable integration tests for Loomspan Cloud. The first scenarios support V1 installer and outbound network qualification. Future scenarios can reuse the same environments for REST, MCP, browser, authentication, authorization, publication, execution, storage and recovery tests.
 
-**Status** — The local K3s lifecycle and fixture runner are available. Cloud installation and network qualification remain planned. The archived milestone files have not been adapted or run from this checkout.
+**Status** — The local K3s fixture runner, checkout build and [isolated Cloud rehearsal](CLOUD.md#local-prerequisites) are available. Full installation and recovery need a designated test site and its operator integration. No selected release has been qualified here. Network qualification remains planned.
 
 ## Initial tickets
 
@@ -14,7 +14,8 @@ This repository will host repeatable integration tests for Loomspan Cloud. The f
 
 Use Ubuntu under WSL2 with Python 3.8+, Docker CLI and a trusted Linux Docker
 daemon on `unix:///var/run/docker.sock`. From the checkout in Ubuntu, prepare
-the local images once. The runner never pulls them.
+the local images once. These fixture commands never pull them. The separate
+Cloud build and guest commands can fetch public dependencies.
 
 ```sh
 docker --host=unix:///var/run/docker.sock pull rancher/k3s:v1.37.3-k3s1
@@ -116,7 +117,23 @@ Run `python3 -m unittest discover -v` offline. On a designated test daemon,
 `LOOMSPAN_LIVE=1 python3 -m unittest tests.test_live -v` explicitly enables
 privileged disposable labs and exercises attachment using a newly created lab.
 
-## Planned Cloud workflow
+## Cloud workflow
+
+Select [a checkout candidate or pinned published Cloud version](CLOUD.md).
+Run `python3 -m suite cloud build --config /private/build.json` for a local
+prepublication build. Reuse the resulting candidate ID across scenarios.
+Published version verification uses authenticated bundles directly.
+
+Run `python3 -m suite cloud local --config /private/local.json` to
+[provision a disposable KVM guest](CLOUD.md#local-prerequisites) with K3s,
+Longhorn, PostgreSQL, TLS and the selected guard. This path needs no
+developer cluster or site operator. Expect a nonzero result identifying
+the missing external authentication and public connectivity controls.
+
+Use `python3 -m suite cloud install --config /private/install.json` to retain a
+verified test installation, or `python3 -m suite cloud compose --config /private/compose.json`
+to verify reuse and unchanged Reconcile before releasing the allocation.
+See [Cloud setup, dedicated commands and evidence](CLOUD.md) before use.
 
 Keep environment management, installation, scenarios and reporting as separate modules in this repository. Provision, inspect, install, test, reset and destroy should be available independently. The runner should also compose them into a fresh end-to-end run.
 

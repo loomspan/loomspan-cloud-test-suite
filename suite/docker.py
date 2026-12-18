@@ -30,13 +30,13 @@ def valid(value, pattern):
     return value
 
 
-def docker(*args, data=b"", token=None):
+def docker(*args, data=b"", token=None, timeout=60):
     env = {k: v for k, v in os.environ.items() if not k.startswith("DOCKER_")}
     if token:
         env["K3S_TOKEN"] = token
     try:
         result = subprocess.run(["docker", "--host=unix:///var/run/docker.sock", *args],
-                                input=data, capture_output=True, env=env, timeout=60)
+                                input=data, capture_output=True, env=env, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired):
         raise Error("docker-unavailable") from None
     check(result.returncode == 0, "command-failed")

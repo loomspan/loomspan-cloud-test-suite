@@ -1,0 +1,35 @@
+# Build both root filesystems from one digest-pinned Debian distribution.
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS base
+FROM rancher/k3s:v1.37.3-k3s1@sha256:80bfd663457d6bab8f12c97a6023bd681ceca2a3e9de8279e995665a33a2b956 AS k3s
+FROM base AS guest
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    linux-image-amd64 initramfs-tools systemd-sysv dbus udev openssh-server \
+    iproute2 iptables nftables ipset conntrack util-linux openssl ca-certificates \
+    open-iscsi nfs-common cryptsetup e2fsprogs kmod procps zstd \
+    && rm /etc/ssh/ssh_host_*
+RUN mkdir -p /etc/modules-load.d \
+    && test -f /usr/bin/ip && test -f /usr/bin/nsenter && test -f /usr/sbin/nft \
+    && test -n "$(find /lib/modules/ -name 'iscsi_tcp.ko*' -print -quit)" \
+    && mkdir -m 700 -p /root/.ssh && truncate -s 0 /etc/machine-id \
+    && printf '[Match]\nName=eth0\n[Network]\nAddress=10.0.2.15/24\nGateway=10.0.2.2\n' >/etc/systemd/network/10-lab.network \
+    && printf 'iscsi_tcp\ndm_crypt\nnfs\nbr_netfilter\noverlay\n' >/etc/modules-load.d/suite.conf \
+    && printf 'PasswordAuthentication no\nPermitRootLogin prohibit-password\n' >/etc/ssh/sshd_config.d/lab.conf \
+    && printf 'nameserver 192.0.2.1\n' >/etc/k3s-resolv.conf \
+    && systemctl enable systemd-networkd ssh iscsid \
+    && printf '[Unit]\nAfter=network-online.target iscsid.service\nWants=network-online.target\n[Service]\nDelegate=yes\nKillMode=process\nRestart=on-failure\nExecStart=/usr/local/bin/k3s server --disable=servicelb,metrics-server,local-storage --flannel-iface=eth0 --node-ip=10.0.2.15 --resolv-conf=/etc/k3s-resolv.conf --disable-default-registry-endpoint --pause-image=docker.io/rancher/mirrored-pause:3.6\n[Install]\nWantedBy=multi-user.target\n' >/etc/systemd/system/k3s.service \
+    && systemctl enable k3s
+COPY --from=k3s /bin/k3s /bin/containerd-shim-runc-v2 /bin/runc /usr/local/bin/
+COPY --from=k3s /bin/cni /usr/bin/cni
+COPY --from=k3s /var/lib/rancher/k3s/data/cni /var/lib/rancher/k3s/data/cni
+RUN for binary in kubectl ctr crictl containerd; do ln -s k3s /usr/local/bin/$binary; done \
+    && mkdir /etc/systemd/system/k3s.service.d \
+    && printf '[Service]\nEnvironment=PATH=/var/lib/rancher/k3s/data/cni:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n' \
+        >/etc/systemd/system/k3s.service.d/10-path.conf
+FROM base
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    qemu-system-x86 openssh-client e2fsprogs python3-minimal
+RUN apt-get install -y --no-install-recommends python3
+COPY --from=guest / /guest/
+COPY boot.sh /boot.sh
+COPY guest.py /usr/local/bin/guest
+ENTRYPOINT ["/bin/sh", "/boot.sh"]

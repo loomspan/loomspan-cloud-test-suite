@@ -6,7 +6,7 @@ import sys
 from . import fixtures
 from .environment import Environment, locked
 from .report import Report, reason
-from .runner import SCENARIOS, run, select
+from .runner import CLOUD, SCENARIOS, run, run_cloud, select
 
 
 class Parser(argparse.ArgumentParser):
@@ -26,6 +26,9 @@ def main(argv=None):
         if action == "attach":
             for key in ("server", "cluster", "marker"):
                 command.add_argument("--" + key, required=True)
+    command = commands.add_parser("cloud")
+    command.add_argument("case", choices=CLOUD)
+    command.add_argument("--config", required=True)
     command = commands.add_parser("run")
     command.add_argument("--name", help="reuse an existing environment")
     command.add_argument("--retain-on-failure", action="store_true")
@@ -36,6 +39,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         with locked():
+            if args.operation == "cloud":
+                report = Report()
+                print(report.path, flush=True)
+                return run_cloud(report, args.case, args.config)
             if args.operation == "run":
                 chosen = select(args.scenario, args.group)
                 report = Report()

@@ -187,5 +187,13 @@ class Environment:
                 docker("container", "rm", "-fv", item["id"])
             else:
                 docker("network", "rm", item["id"])
+        if "node_image" in self.state:
+            image = valid(self.state["node_image"], "sha256:" + ID)
+            images = docker("image", "ls", "-a", "--no-trunc", "--quiet").decode().splitlines()
+            if image in images:
+                info, = json.loads(docker("image", "inspect", image))
+                check(info["Config"]["Labels"].get(LABEL) == self.state["scope"]
+                      and not info["RepoTags"] and not info["RepoDigests"], "image-ownership")
+                docker("image", "rm", "--no-prune", image)
         self.path.unlink()
         self.state = {}

@@ -129,3 +129,71 @@ def execute(report, batch, name, retain):
     if interrupted:
         report.finish()
         raise KeyboardInterrupt()
+
+
+CLOUD = ("build", "local", "install", "compose", "attach", "fault-initialize", "fault-reconcile",
+         "fault-recover", "retry", "worker", "maintenance", "recover")
+
+
+def run_cloud(report, case, config):
+    if case == "local":
+        from .local import run_local
+        return run_local(report, config)
+    from tempfile import TemporaryDirectory
+    from .cloud import workflow
+    targets = []
+    steps = {}
+    group = dict(name=case, cleanup="pending", steps=[])
+    report.data["environments"].append(group)
+    with TemporaryDirectory() as directory:
+        try:
+            if case == "build":
+                import json
+                from .candidate import build
+                from .release import private
+                actions = dict(build=lambda: build(json.loads(private(config).read_bytes()),
+                                                   report.id, report))
+            else:
+                actions = workflow(report.id, case, config, directory, targets, group)
+            for name in actions:
+                steps[name] = dict(scenario=name, status="skipped", reason="blocked")
+            group["steps"] = list(steps.values())
+            report.save()
+            for name, action in actions.items():
+                step = steps[name]
+                step.update(status="running", started=now(), reason="checking")
+                report.save()
+                try:
+                    result = action()
+                    if result is None and name == "fresh" and case == "attach":
+                        step.update(status="skipped", reason="verified-installation")
+                    else:
+                        step.update(status="pass", reason="verified", evidence=result)
+                except (Exception, KeyboardInterrupt) as exc:
+                    step.update(status="unmet" if isinstance(exc, Missing) else "fail",
+                                reason=reason(exc))
+                    break
+                finally:
+                    step.update(ended=now())
+                    report.save()
+        except (Exception, KeyboardInterrupt) as exc:
+            report.data["error"] = reason(exc)
+        finally:
+            group["gaps"] = [name for name, step in steps.items()
+                             if step["status"] != "pass" and step["reason"] != "verified-installation"]
+            if case == "build":
+                group["cleanup"] = ("candidate-retained" if not group["gaps"] else
+                                    "inspect-build" if report.data.get("buildPhase") else "nothing-created")
+            else:
+                group["cleanup"] = ("preserved" if case == "attach" or group.get("preserved")
+                                    else "nothing-created")
+            for target in reversed(targets):
+                if target.owned:
+                    try:
+                        target.site("release")
+                        if group["cleanup"] != "failed":
+                            group["cleanup"] = "released"
+                    except (Exception, KeyboardInterrupt) as exc:
+                        group.update(cleanup="failed", cleanup_reason=reason(exc))
+                    report.save()
+    return report.finish()
