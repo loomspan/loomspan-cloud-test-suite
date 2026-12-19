@@ -195,6 +195,54 @@ multi-node or release qualification credit. To test two successful runs and
 a third with the synthetic receiver stopped, run
 `LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_install.GuestLive -v`.
 
+## Local retry
+
+Use the [local installer prerequisites and guest overrides](#local-installer).
+In a private mode 0600 file outside Git, replace RUN with the build report ID
+and select exactly one case. Never supply a cluster, site or credentials.
+
+```json
+{"source":"checkout","candidate":"RUN","case":"interrupted"}
+```
+
+```sh
+python3 -m suite cloud local-retry --config /private/retry.json
+LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_retry.GuestLive -v
+```
+
+The first command runs one case. The second runs all nine sequentially.
+Each run creates a dedicated VM and discards its disks. Allow time for a
+full installation per case and a rollout timeout for each database fault.
+
+| Case | Required observation and recovery |
+| --- | --- |
+| `missing-issuer` | Initialize names the missing ClusterIssuer. Select the ready issuer and initialize. |
+| `network` | Withdrawing the eligibility label blocks Initialize. Verify the guard again before promoting the same node and initializing. |
+| `storage` | Kubernetes rejects the 1 GiB history claim under a 512 MiB quota. Remove that quota and resume Initialize. This tests admission capacity without filling a disk. |
+| `database-offline` | PostgreSQL has no endpoints and the backend reports connection failure. Restore its replica, check the backend login over TLS and run Reconcile. |
+| `invalid-credentials` | A healthy database rejects the disposable wrong password with SQLSTATE 28P01. Restore the original Secret value, refresh the affected backend Pod and run Reconcile. |
+| `interrupted` | Kill Initialize after the passphrase checkpoint. Resume with identical files and arguments without a second prompt. |
+| `partial` | Kill Initialize after the next Secret creation but before recording it. Resume as above and require adoption of the same UID. |
+| `conflict` | Require refusal with the unowned Secret unchanged. Stop and investigate ownership before restoring recorded state. The suite never takes over the object or starts Cloud in this guest. |
+| `repeat` | Publish and invoke a confirmed version. Repeat compatible Initialize and verify the same receipt, serving version, keys, storage and authenticated echo. |
+
+For interruption, a private kubectl wrapper forwards the real write and holds
+its response while the suite kills the installer process group. The suite
+reads back the durable prefix before retry. All successful deployments must
+pass the installed guard, binding, migration and authenticated invocation checks.
+
+Inspect `expectedFault` in the private report. The `installer` field records
+the matched diagnostic or `none-interrupted`. The suite supplies the stage,
+independent observation and `suiteAdvice`. A Forbidden error alone cannot
+identify the quota, and rollout timeout alone cannot diagnose PostgreSQL.
+The report separates restoration, correction, retry and blocked checks.
+`origin` identifies unexpected Cloud contract evidence or a suite/environment
+failure. For repeat, inspect `repeatInitialization` and `repeat` in the
+authenticated followup. Only a complete case with destroyed guest returns
+zero. Rerun on a fresh guest. If teardown fails use only the journal recovery
+procedure in [local prerequisites](#local-prerequisites). These cases earn
+no connected or release credit.
+
 ## Authenticated guest
 
 Use the [local prerequisites](#local-prerequisites) and the same private

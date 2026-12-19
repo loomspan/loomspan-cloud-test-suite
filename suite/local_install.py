@@ -130,7 +130,7 @@ class InstalledFixture(Fixture):
         observations, status = self.lab.check()
         return observations, status or int(len(observations) != 9 or set(observations.values()) != {"verified"})
 
-    def verify(self):
+    def verify(self, previous=b""):
         lab = self.lab
         result = lab.installer("verify-nodes")
         if result.returncode:
@@ -139,7 +139,7 @@ class InstalledFixture(Fixture):
         self.label = GUARD+"="+self.revision[:60]
         check(result.stdout.decode().splitlines() == ["Context: default",
               "Verified candidates. Administrator eligibility label "+self.label], "eligibility")
-        check(lab.execute("cat", "/run/heads") == b"HH", "control-head")
+        check(lab.execute("cat", "/run/heads") == previous+b"HH", "control-head")
         return dict(revision=self.revision, https="simulated", heads=2, guarded=True)
 
     def pin(self):
@@ -157,14 +157,18 @@ class InstalledFixture(Fixture):
         check(self.pin()[0]["metadata"]["labels"][GUARD] == self.revision[:60], "promotion")
         return dict(label=self.label)
 
-    def initialize(self):
+    def initialization(self, issuer=ISSUER, extra=()):
         lab = self.lab
-        args, env = lab.command("initialize", "--hostname", HOST, "--cluster-issuer", ISSUER,
+        return lab.command("initialize", "--hostname", HOST, "--cluster-issuer", issuer,
                      "--ingress-tls-secret", "ingress", "--postgres-secret", "postgres",
                      "--postgres-ca-key", "ca.crt", "--initial-config", self.config,
                      "--capacity", "1Gi", "--history-capacity", "1Gi",
                      "--backend-image", lab.release.images["backend"],
-                     "--engine-image", lab.release.images["engine"])
+                     "--engine-image", lab.release.images["engine"], *extra)
+
+    def initialize(self):
+        lab = self.lab
+        args, env = self.initialization()
         status, output = terminal(args, env, self.password)
         check(status == 0 and output.strip().endswith(
             ("Full Cloud is ready. Console URL: https://"+HOST).encode()), "deployment-incomplete")

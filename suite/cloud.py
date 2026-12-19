@@ -41,21 +41,28 @@ def process(args, env, data=b"", timeout=90, probe_nodes=()):
     return result.stdout
 
 
-def terminal(args, env, password):
+def terminal(args, env, password, *, trigger=None, timeout=1200):
     """Capture both streams privately. Negative probes must never supply input."""
     master, slave = os.openpty()
     output = bytearray()
-    deadline = time.monotonic() + 1200
+    deadline = time.monotonic() + timeout
     try:
         with subprocess.Popen(args, stdin=slave, stderr=slave, stdout=slave, env=env,
                               start_new_session=True) as child:
             try:
                 supplied = False
+                killed = False
                 while True:
                     check(time.monotonic() < deadline, "installer-timeout")
+                    if trigger and not killed and trigger():
+                        check(supplied and child.poll() is None, "early-interruption")
+                        os.killpg(child.pid, signal.SIGKILL)
+                        killed = True
                     if select.select([master], [], [], .1)[0]:
                         output.extend(os.read(master, 65536))
                     elif child.poll() is not None:
+                        check(not trigger or (killed and child.returncode == -signal.SIGKILL),
+                              "missed-interruption")
                         return child.returncode, bytes(output)
                     if output.count(PROMPT) > int(supplied):
                         check(password and not supplied, "unexpected-prompt")

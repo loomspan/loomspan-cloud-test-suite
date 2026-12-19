@@ -552,7 +552,7 @@ class Local:
 
 
 def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False,
-              regressions=(), installed=False):
+              regressions=(), installed=False, retry=None):
     env = VirtualMachine("cloud-" + report.id)
     names = ("release", "cluster", "network", "administrator", "workloads", "ingress",
              "certificates", "tls", "database", "prepare", "sandbox", "engine-probe",
@@ -564,6 +564,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         from .authenticated import Fixture, STAGES
         if installed:
             from .local_install import InstalledFixture as Fixture, STAGES
+        if retry:
+            from .local_retry import RetryFixture as Fixture, stages
+            STAGES = stages(retry)
         names = ("release", "cluster") + STAGES
     steps = {key: dict(scenario=key, status="skipped", reason="blocked") for key in names}
     group = dict(name=env.name, steps=list(steps.values()), cleanup="pending",
@@ -578,7 +581,11 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         check(authenticated and not qualify and consumer is None, "requires-disposable")
         group.update(selection=regressions, connectedGaps=["public-control", "supabase", "email"],
                      checks={case: dict(status="skipped", reason="blocked") for case in regressions})
-    if installed:
+    if retry:
+        check(installed and authenticated and not (regressions or consumer or qualify), "requires-disposable")
+        group.update(scope="local-retry", case=retry, configuration="CLOUD.md#local-retry",
+                     connectedGaps=["public-control", "supabase", "email"])
+    elif installed:
         from .regressions import CASES
         check(authenticated and regressions == CASES and scenario_grace, "installer-selection")
         group.update(scope="local-install", configuration="CLOUD.md#local-installer")
@@ -614,6 +621,8 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             nonlocal release
             try:
                 cfg = json.loads(private(config).read_bytes())
+                if retry:
+                    check(cfg.pop("case") == retry, "invalid-selection")
                 if installed:
                     check(set(cfg) == {"source", "candidate"} and cfg["source"] == "checkout",
                           "checkout-required")
@@ -674,6 +683,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             if steps["cluster"]["status"] == "pass":
                 if authenticated:
                     fixture = Fixture(lab)
+                    if retry:
+                        fixture.group = group
+                        consumer = fixture.exercise
                     if regressions:
                         fixture.checks = group["checks"]
                         consumer = fixture.regressions

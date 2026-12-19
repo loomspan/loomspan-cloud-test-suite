@@ -144,6 +144,11 @@ to [initialize Cloud from a checkout](CLOUD.md#local-installer) in a fresh
 guest and run all four regressions against the installer-created workloads.
 This requires JDK 21 and the pinned Cloud engine build output.
 
+Run `python3 -m suite cloud local-retry --config /private/retry.json`
+to [reproduce one installer failure or repeat a working installation](CLOUD.md#local-retry).
+Add a single `case` to the private checkout selection. Each case gets its
+own guest and checks the documented recovery or refusal before teardown.
+
 Run `python3 -m suite cloud regressions --config /private/local.json --all`
 for [local regression scenarios](CLOUD.md#local-regressions) covering guarded
 network access, membership, deterministic Java extension updates, rejection
