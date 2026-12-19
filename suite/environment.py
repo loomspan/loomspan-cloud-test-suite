@@ -9,12 +9,14 @@ from tempfile import NamedTemporaryFile
 
 from .docker import (ID, K3S, LABEL, PAUSE, UID, Error, check, docker, kube,
                      observe, preflight, valid, wait)
+from .release import private
 
 
 def root():
     path = Path.home() / ".loomspan-suite"
     path.mkdir(mode=0o700, exist_ok=True)
-    check(not path.is_symlink() and not path.stat().st_mode & 0o077, "unsafe-directory")
+    check(not path.is_symlink() and path.stat().st_uid == os.getuid()
+          and not path.stat().st_mode & 0o077, "unsafe-directory")
     return path
 
 
@@ -28,8 +30,8 @@ def locked():
         yield
 
 
-def save(path, data):
-    with NamedTemporaryFile("w", dir=path.parent, delete=False) as temp:
+def save(path, data, directory=None):
+    with NamedTemporaryFile("w", dir=directory or path.parent, delete=False) as temp:
         json.dump(data, temp, indent=2)
         temp.flush()
         os.fsync(temp.fileno())
@@ -55,21 +57,25 @@ def verify_resources(state):
 
 
 class Environment:
+    retained = False
+
     def __init__(self, name):
         self.name = valid(name, "[a-z][a-z0-9-]{0,47}")
         self.path = root() / (name + ".json")
-        self.state = json.loads(self.path.read_text()) if self.path.exists() else {}
+        check(not self.path.is_symlink(), "unsafe-journal")
+        self.state = json.loads(private(self.path).read_text()) if self.path.exists() else {}
+        check(self.retained or "guest" not in self.state, "use-guest-command")
         self.created = False
 
-    def save(self, status=None):
+    def save(self, status=None, *, directory=None):
         if status:
             self.state["status"] = status
-        save(self.path, self.state)
+        save(self.path, self.state, directory)
 
-    def begin(self, external=False):
+    def begin(self, external=False, **metadata):
         check(not self.path.exists(), "name-in-use")
         self.state = dict(scope=token_hex(16), resources=[], external=external,
-                          objects=[], placement={})
+                          objects=[], placement={}, **metadata)
         self.save("partial")
         self.created = True
 
@@ -181,19 +187,30 @@ class Environment:
             rows = [line.split() for line in listing.decode().splitlines()]
             if not any(item["name"] in row or item.get("id") in row for row in rows):
                 continue
-            resource(item, self.state["scope"])
+            info = resource(item, self.state["scope"])
+            if self.retained:
+                check(info["Image"] == self.state["node_image"], "guest-image")
+                self.state["server"] = item["id"]
             self.save()
             if kind == "container":
                 docker("container", "rm", "-fv", item["id"])
             else:
                 docker("network", "rm", item["id"])
-        if "node_image" in self.state:
-            image = valid(self.state["node_image"], "sha256:" + ID)
-            images = docker("image", "ls", "-a", "--no-trunc", "--quiet").decode().splitlines()
-            if image in images:
-                info, = json.loads(docker("image", "inspect", image))
-                check(info["Config"]["Labels"].get(LABEL) == self.state["scope"]
-                      and not info["RepoTags"] and not info["RepoDigests"], "image-ownership")
-                docker("image", "rm", "--no-prune", image)
+        if "node_image" in self.state and self.owned_image():
+            docker("image", "rm", "--no-prune", self.state["node_image"])
+        self.forget()
+
+    def forget(self):
         self.path.unlink()
         self.state = {}
+
+    def owned_image(self):
+        image = valid(self.state["node_image"], "sha256:" + ID)
+        images = docker("image", "ls", "-a", "--no-trunc", "--quiet").decode().splitlines()
+        if image not in images:
+            return False
+        info, = json.loads(docker("image", "inspect", image))
+        check((not self.retained or info["Id"] == image)
+              and info["Config"]["Labels"].get(LABEL) == self.state["scope"]
+              and not info["RepoTags"] and not info["RepoDigests"], "image-ownership")
+        return True

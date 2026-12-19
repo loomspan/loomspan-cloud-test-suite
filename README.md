@@ -12,6 +12,11 @@ This repository will host repeatable integration tests for Loomspan Cloud. The f
 
 ## Local K3s fixture guide
 
+For a named KVM guest with a prepared or installed Cloud checkout, follow
+[Reusable Cloud guests](CLOUD.md#reusable-cloud-guests). Use `suite guest`
+for its entire lifecycle, including inspection and destruction. The Docker
+fixture commands below share the name registry and lock.
+
 Use Ubuntu under WSL2 with Python 3.8+, Docker CLI and a trusted Linux Docker
 daemon on `unix:///var/run/docker.sock`. From the checkout in Ubuntu, prepare
 the local images once. These fixture commands never pull them. The separate

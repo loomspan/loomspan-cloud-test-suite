@@ -122,22 +122,26 @@ class Local:
                 result = subprocess.run(args, stdin=stream, capture_output=True,
                                         env={"PATH": os.defpath, "HOME": str(self.work)}, timeout=240)
             check(result.returncode == 0, "oci-import")
-            rows = self.execute("ctr", "-n", "k8s.io", "images", "ls").decode().splitlines()
-            check(any(row.split()[0] == ref and row.split()[2] == ref.split("@")[1] for row in rows),
-                  "oci-index")
-            info = json.loads(self.execute("crictl", "inspecti", ref))
-            index = json.loads(self.execute("ctr", "-n", "k8s.io", "content", "get", ref.split("@")[1]))
-            manifest, = [m["digest"] for m in index["manifests"]
-                         if m.get("platform", {}).get("architecture") == self.arch
-                         and m["platform"]["os"] == "linux"]
-            content = json.loads(self.execute("ctr", "-n", "k8s.io", "content", "get",
-                                              valid(manifest, "sha256:"+ID)))
-            check(info["status"]["id"] == content["config"]["digest"], "oci-platform")
-            if "oci" in self.release.evidence:
-                expected = self.release.evidence["oci"][role]["platforms"][self.arch]
-                check(manifest == expected["manifestDigest"] and
-                      info["status"]["id"] == expected["configDigest"], "oci-receipt")
+            Local.verify_image(self, role)
         return dict(arch=self.arch, images=self.release.images)
+
+    def verify_image(self, role):
+        ref = self.release.images[role]
+        rows = self.execute("ctr", "-n", "k8s.io", "images", "ls").decode().splitlines()
+        check(any(row.split()[0] == ref and row.split()[2] == ref.split("@")[1] for row in rows),
+              "oci-index")
+        info = json.loads(self.execute("crictl", "inspecti", ref))
+        index = json.loads(self.execute("ctr", "-n", "k8s.io", "content", "get", ref.split("@")[1]))
+        manifest, = [m["digest"] for m in index["manifests"]
+                     if m.get("platform", {}).get("architecture") == self.arch
+                     and m["platform"]["os"] == "linux"]
+        content = json.loads(self.execute("ctr", "-n", "k8s.io", "content", "get",
+                                          valid(manifest, "sha256:"+ID)))
+        check(info["status"]["id"] == content["config"]["digest"], "oci-platform")
+        if "oci" in self.release.evidence:
+            expected = self.release.evidence["oci"][role]["platforms"][self.arch]
+            check(manifest == expected["manifestDigest"] and
+                  info["status"]["id"] == expected["configDigest"], "oci-receipt")
 
     def network(self, public_host="unused.invalid"):
         self.import_images(DNS, BUSYBOX)

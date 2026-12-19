@@ -18,7 +18,7 @@ class Parser(argparse.ArgumentParser):
 
 class SelectOnce(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
-        if getattr(namespace, self.dest):
+        if getattr(namespace, self.dest) is not None:
             parser.error("duplicate selection")
         setattr(namespace, self.dest, values if self.nargs != 0 else True)
 
@@ -26,6 +26,16 @@ class SelectOnce(argparse.Action):
 def main(argv=None):
     parser = Parser(prog="python3 -m suite", description="Manage local disposable K3s fixtures.")
     commands = parser.add_subparsers(dest="operation", required=True)
+    guest = commands.add_parser("guest").add_subparsers(dest="action", required=True)
+    for action in ("create", "prepare", "install", "run", "reset", "inspect", "destroy"):
+        command = guest.add_parser(action, allow_abbrev=False)
+        command.add_argument("name")
+        if action not in ("inspect", "destroy"):
+            command.add_argument("--config", required=True, action=SelectOnce)
+        if action == "run":
+            choice = command.add_mutually_exclusive_group(required=True)
+            choice.add_argument("--scenario", choices=GROUPS["applications"], action=SelectOnce)
+            choice.add_argument("--group", choices=["applications"], action=SelectOnce)
     for action in ("provision", "attach", "inspect", "install", "reset", "destroy"):
         command = commands.add_parser(action)
         command.add_argument("name")
@@ -54,6 +64,12 @@ def main(argv=None):
         if bool(selection) != (args.case == "regressions"):
             parser.error("invalid selection")
     try:
+        if args.operation == "guest":
+            from .reusable import dispatch
+            selected = ()
+            if args.action == "run":
+                selected = (args.scenario,) if args.scenario else GROUPS[args.group]
+            return dispatch(args.action, args.name, getattr(args, "config", None), selected)
         with locked():
             if args.operation == "cloud":
                 report = Report()

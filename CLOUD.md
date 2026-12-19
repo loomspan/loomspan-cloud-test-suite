@@ -148,6 +148,66 @@ It never contacts a real development installation.
 LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local.GuestLive -v
 ```
 
+## Reusable Cloud guests
+
+Use the same [local installer prerequisites](#local-installer), including
+KVM, trusted sibling sources, Go, JDK 21 and the pinned engine build inputs.
+Keep the verified amd64 checkout candidate, its build report and archives.
+Use an absolute mode 0600 JSON file containing only
+`{"source":"checkout","candidate":"RUN"}` with the build report ID in place
+of RUN. Choose an unused name beginning with a lowercase letter, up to 48
+lowercase letters, digits or hyphens. The suite takes its nonblocking
+per-user lock for each command. Use a dedicated local Docker daemon.
+
+```sh
+cfg=/private/local.json
+python3 -m suite guest create dev --config "$cfg"
+python3 -m suite guest inspect dev
+python3 -m suite guest prepare dev --config "$cfg"
+python3 -m suite guest install dev --config "$cfg"
+python3 -m suite guest run dev --scenario membership --config "$cfg"
+python3 -m suite guest run dev --scenario publication --config "$cfg"
+python3 -m suite guest run dev --group applications --config "$cfg"
+python3 -m suite guest reset dev --config "$cfg"
+python3 -m suite guest destroy dev
+```
+
+Stop after create for clean K3s. Prepare requires clean K3s and stops after
+infrastructure, guard, derived images, private installer inputs and Check.
+Install starts only from prepared state. It rechecks prerequisites, verifies
+nodes, promotes, initializes Cloud and proves authentication with a new sales
+application. Run and reset require the same installation, live engine,
+issuer and control app. Each scenario uses a new application and removes it
+automatically. Use the disposable `cloud local-install` command for the
+complete fresh proof including network and disruptive recovery. Retry,
+maintenance, upgrade and recovery workflows require their own fresh guests.
+
+Inspect reads journal status, last action and recovery guidance even for a
+stopped guest. Each use verifies live identities. A wrong checkpoint or
+candidate is refused without rebuilding. Reports under
+`~/.loomspan-suite/reports` identify the build, guest and stages executed,
+reused or skipped. They grant no release credit. Reset checks health and
+reports no work on a clean installation. After interruption, use reset only
+when inspect indicates a confirmed pending scenario. Reset waits for deletion
+or confirms absence and rechecks sales. An uncertain create, drift or other
+quarantine requires destruction and a fresh sequence. Retry destroy after
+incomplete cleanup. If ownership checks fail, investigate the conflict
+without editing the journal or removing resources by name.
+
+Retention keeps a running VM with four CPUs, a 7 GiB container limit and
+a 24 GiB sparse guest disk until explicit destruction. Never restart the
+container. Startup formats its virtual disk. Protect the private mode 0600
+`~/.loomspan-suite/NAME.json` journal like a credential. It includes the
+storage passphrase and local profile. A private `.guest-NAME-SCOPE` directory
+beside it holds temporary files, including any left after interruption.
+Docker administrators can access
+guest secrets. Destroy checks ownership and removes the container, its
+private untagged image, temporary directory and journal. Reports, candidates and shared caches
+remain. No automatic expiry runs.
+
+For the isolated subprocess test, use
+`LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_reusable.GuestLive -v`.
+
 ## Local installer
 
 Use the [local prerequisites](#local-prerequisites), the Go toolchain and

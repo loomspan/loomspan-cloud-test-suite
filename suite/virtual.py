@@ -91,5 +91,5 @@ class VirtualMachine(Environment):
                      "--snapshotter", "overlayfs", "-", data=docker("save", PAUSE))
         wait(self.observe_guest, "guest-ready")
         self.state.update(self.observe_guest())
-        self.save("healthy")
+        self.save("partial" if self.retained else "healthy")
         self.verify()

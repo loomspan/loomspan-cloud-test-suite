@@ -39,6 +39,8 @@ def poll(seconds=60, interval=2):
 
 
 class Scenarios:
+    journal = None
+
     def __init__(self, transport, report, steps, control):
         self._transport, self.report, self.steps = transport, report, steps
         self.control = control
@@ -63,6 +65,31 @@ class Scenarios:
             app.current(confirmed)
             return Result(app.app, revision, confirmed["requestId"], confirmed["targetVersion"], session, result)
 
+    def resume_reset(self, slug, app):
+        check(self.active and self.journal and not self.busy and not self.blocked, "scenario-unavailable")
+        check(re.fullmatch("s[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{16}", slug)
+              and app == self.control.split("-", 1)[0]+"-"+slug, "ownership")
+        step = dict(scenario=slug, application=app, status="running", operations=[], reset="pending")
+        self.steps.append(step)
+        attempt = _Application(self, step)
+        attempt.app, attempt.path = app, "/"+app
+        try:
+            attempt.control()
+            status = attempt.call("owner", attempt.path+"/status", codes=(200, 404))
+            if status is not None:
+                check(status["applicationId"] == app, "owner")
+                if status.get("state") == "Deleting":
+                    attempt.absence()
+                else:
+                    attempt.reset()
+            else:
+                attempt.control()
+            self.journal(None)
+            step.update(status="pass", reset="complete")
+        except BaseException:
+            step.update(status="fail", reset="failed")
+            raise
+
     @contextmanager
     def application(self, scenario):
         check(self.active and not self.busy and not self.blocked, "scenario-unavailable")
@@ -80,11 +107,15 @@ class Scenarios:
                 step.update(status="fail", reason=attempt.operation)
                 if not isinstance(exc, Exception):
                     raise
+                if self.journal and attempt.app:
+                    self.journal(dict(slug=slug, app=attempt.app, failed=True))
                 raise Error("scenario-" + attempt.operation) from None
             finally:
                 if attempt.app:
                     try:
                         attempt.reset()
+                        if self.journal:
+                            self.journal(None)
                         step.update(reset="complete")
                     except BaseException as exc:
                         self.blocked = True
@@ -122,6 +153,8 @@ class _Application:
         if code == 401:
             self.run.blocked = True
         check(code in codes, "http")
+        if code == 404 and self.run.journal:
+            check(data == {"message": "Application not found."}, "unexpected-404")
         if code == 204:
             check(data is None, "response")
             return None
@@ -135,11 +168,15 @@ class _Application:
 
     def create(self, slug):
         self.control()
+        if self.run.journal:
+            self.run.journal(dict(slug=slug))
         created = self.call("create", "", dict(slug=slug), codes=(201,))
         app = created["applicationId"]
         check(created["existing"] is False and created["namespace"] == app
               and app == self.run.control.split("-", 1)[0]+"-"+slug
               and re.fullmatch(r"u[0-9]+-"+slug, app) and len(app) <= 61, "ownership")
+        if self.run.journal:
+            self.run.journal(dict(slug=slug, app=app))
         self.app = app
         self.path = "/"+app
         self.step.update(application=app, reset="pending")
@@ -229,6 +266,9 @@ class _Application:
         data = self.call("delete", self.path, method="DELETE", codes=(202,))
         check(data["applicationId"] == data["namespace"] == self.app
               and data["state"] == "Deleting", "deleting")
+        self.absence()
+
+    def absence(self):
         # Published applications also wait for engine writers and history.
         # The default Framework completion grace is 15 minutes.
         for _ in poll(18 * 60, 10):
