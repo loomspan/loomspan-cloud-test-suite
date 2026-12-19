@@ -61,15 +61,26 @@ func main() {
 	var in struct {
 		Method, Path string
 		Body         json.RawMessage
+		Archive      []byte
 	}
-	if json.NewDecoder(os.Stdin).Decode(&in) != nil || !strings.HasPrefix(in.Path, "/api/cloud/v1/") {
+	decoder := json.NewDecoder(os.Stdin)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&in) != nil || decoder.Decode(new(any)) != io.EOF || !strings.HasPrefix(in.Path, "/api/cloud/v1/") {
 		os.Exit(1)
+	}
+	contentType := "application/json"
+	if in.Archive != nil {
+		if in.Body != nil || in.Method != "POST" || !strings.HasPrefix(in.Path, "/api/cloud/v1/applications/") || !strings.HasSuffix(in.Path, "/staging") || len(in.Archive) == 0 || len(in.Archive) > 1000000 {
+			os.Exit(1)
+		}
+		contentType = "application/zip"
+		in.Body = in.Archive
 	}
 	req, err := http.NewRequest(in.Method, "http://"+ip+":8080"+in.Path, bytes.NewReader(in.Body))
 	if err != nil {
 		os.Exit(1)
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 	switch user {
 	case "missing":
 	case "invalid":

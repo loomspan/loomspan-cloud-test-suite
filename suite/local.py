@@ -411,7 +411,7 @@ class Local:
               "engine-privileges")
         return dict(uid=10001, capabilities=[], seccomp="filter", noNewPrivileges=True)
 
-    def engine_probe(self, persistent=False):
+    def engine_probe(self, persistent=False, scenario_grace=False):
         """Isolated image test only. Never label a node or publish an engine service."""
         ns = "loomspan-engine"
         profile = json.loads(self.profile.read_text())
@@ -455,6 +455,9 @@ class Local:
                     volumes=volumes, containers=[container])
         labels = None
         if persistent:
+            if scenario_grace:
+                # The engine defers writer drain until successful trace grace expires.
+                container["args"].append("--loomspan.observability.completion-grace-ttl=5s")
             del spec["activeDeadlineSeconds"]
             labels = {"app.kubernetes.io/name": "execution-engine"}
             container["name"] = "execution-engine"
@@ -532,7 +535,7 @@ class Local:
         return results
 
 
-def run_local(report, config, qualify=False, authenticated=False, consumer=None):
+def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False):
     env = VirtualMachine("cloud-" + report.id)
     names = ("release", "cluster", "network", "administrator", "workloads", "ingress",
              "certificates", "tls", "database", "prepare", "sandbox", "engine-probe",
@@ -641,6 +644,10 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None)
             if steps["cluster"]["status"] == "pass":
                 if authenticated:
                     fixture = Fixture(lab)
+                    fixture.scenario_grace = scenario_grace and consumer is not None
+                    if fixture.scenario_grace:
+                        group.update(completionGrace="5s")
+                    fixture.report, fixture.steps = report, group["steps"]
                     for name, action in fixture.actions(consumer):
                         execute(name, action)
                         if steps[name]["status"] != "pass":

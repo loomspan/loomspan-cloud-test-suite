@@ -18,6 +18,29 @@ from suite.virtual import VirtualMachine
 
 
 class Tests(unittest.TestCase):
+    def test_staging_transport(self):
+        lab = Mock()
+        lab.execute.return_value = b'200\n{}'
+        session = Session(lab, "10.43.1.1")
+        path = "/api/cloud/v1/applications/u1-demo/staging"
+        session.request("owner", "POST", path, b"abc")
+        self.assertEqual(lab.execute.call_args.args, ("/usr/local/bin/client-api", "10.43.1.1", "owner"))
+        self.assertEqual(json.loads(lab.execute.call_args.kwargs["data"]),
+                         dict(method="POST", path=path, archive="YWJj"))
+        for role, method, url, payload in [
+                ("unknown", "POST", path, b"abc"), ("owner", "GET", path, b"abc"),
+                ("owner", "POST", path, b""), ("owner", "POST", path, b"a"*1000001),
+                ("owner", "POST", path+"/other", b"abc")]:
+            with self.assertRaises(Error):
+                session.request(role, method, url, payload)
+        lab.execute.assert_called_once()
+        session.request("nonowner", "POST", path+"/validate", dict(private="marker"))
+        self.assertNotIn("marker", str(lab.execute.call_args.args))
+        self.assertEqual(json.loads(lab.execute.call_args.kwargs["data"])["body"], dict(private="marker"))
+        session.lab = None
+        with self.assertRaises(Error):
+            session.request("owner", "POST", path, b"abc")
+
     def test_authenticated_dispatch(self):
         with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home),                 patch("suite.__main__.run_cloud", return_value=7) as run:
             config = Path(home)/"config"
@@ -191,6 +214,11 @@ class Contracts(unittest.TestCase):
         self.assertEqual(engine["imagePullPolicy"], "Never")
         self.assertEqual(engine["env"][0]["value"], digest(b"guard"))
         self.assertFalse(engine["securityContext"]["allowPrivilegeEscalation"])
+        setting = "--loomspan.observability.completion-grace-ttl=5s"
+        self.assertNotIn(setting, engine["args"])
+        with patch("suite.local.wait"):
+            Local.engine_probe(lab, persistent=True, scenario_grace=True)
+        self.assertIn(setting, lab.apply.call_args.args[2]["containers"][0]["args"])
 
     def test_authenticated_proof(self):
         app = dict(applicationId="u1-sales", namespace="u1-sales", existing=False)

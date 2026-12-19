@@ -201,6 +201,70 @@ on an authorized local Docker/KVM host, use the retained checkout candidate.
 LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_authenticated.GuestLive -v
 ```
 
+## Authenticated scenarios
+
+Use a synchronous consumer under the suite lock. Supply a function that
+returns a namespace-rooted Cloud ZIP for the generated application ID
+(up to 1,000,000 bytes). Choose an expected string unique to that pack.
+
+```python
+from suite.environment import locked
+from suite.local import run_local
+from suite.report import Report
+
+def consume(session):
+    result = session.scenarios.workflow("example", make_pack, "answer", {}, "example-result")
+    # result.application, revision, request, version, session and result are in memory.
+
+with locked():
+    report = Report()
+    code = run_local(report, config, authenticated=True, consumer=consume, scenario_grace=True)
+```
+
+Each call creates a fresh private app and checks owner access and nonowner
+denial. It validates the staged revision twice, confirms a specific publish
+request and checks serving status and current version around one invocation.
+The invocation response has no version field. Keep exclusive access throughout.
+The guest mints short-lived credentials per request for the chosen role.
+Failed writes and uncertain invocations are never replayed.
+
+The optional `scenario_grace=True` sets the authenticated guest engine's
+`loomspan.observability.completion-grace-ttl` to five seconds and records
+that choice. The normal Framework default is 15 minutes. Deletion can wait
+for this grace period because the engine still has deferred trace work.
+Reset polls for up to 18 minutes, with bounded individual requests. The
+setting leaves connected installations and other guest modes unchanged.
+
+For an explicitly designated connected test site, use the same workflow
+inside `with suite.scenarios.connected(report, target, identity, owner=owner_file,
+nonowner=other_file, control=private_app, ca=ca_file) as run:`. Call
+`run.workflow(...)` with a compatible pack for that installation. Supply an
+already claimed writable `suite.cloud.Target` for this report ID with the
+selected release and guard revision, its expected full health identity and
+an existing private control application belonging to that owner. Keep the
+lease until cleanup is confirmed. Shared attach is read-only. Use distinct
+test users and absolute owner-only bearer token files, one token per file.
+Use the system trust store by omitting the optional CA. No token refresh or
+provider switch occurs. Supply fresh files on a new run after expiry.
+The caller owns the site lifecycle and calls `report.finish()` in finally.
+Missing prerequisites are unmet. Application failures fail the report even
+when caught.
+
+Reset deletes only a confirmed new ID and waits for absence with positive
+owner control. Reports include the generated slug, owned application ID,
+operation statuses and hashed publication identifiers. Keep session and result
+data private. After ambiguous create or failed reset, stop using that context.
+Have the designated site operator reconcile the reported ID or slug against
+ownership records before reuse. Never bulk-delete by prefix.
+
+Run the guest integration on the same isolated KVM host as above.
+Only the Responses dependency is synthetic. Its address is assigned inside
+the disconnected guest and must never be used in connected packs.
+
+```sh
+LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_scenarios.GuestLive -v
+```
+
 ## External prerequisites
 
 For full installation, use the authorized site path below. Keep real

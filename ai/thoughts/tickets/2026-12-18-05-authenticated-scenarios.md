@@ -13,10 +13,10 @@ Scenario authors can run the same application workflow with distinct users, veri
 
 ## Acceptance criteria
 
-- [ ] Two independent local scenarios complete the same authenticated workflow using shared operations with different application data. Each invocation returns the expected result for its own confirmed publication.
-- [ ] The owner can perform an authorized operation. The nonowner is denied that operation on the same private resource. Expired or invalid credentials never cause a fallback to a different user or provider.
-- [ ] A controlled connected run uses the same operations and selected build identity. Unavailable prerequisites are distinguished from application failures. Failed staging or publication cannot be mistaken for success using an older result.
-- [ ] Reset and rerun leave unrelated applications intact, including after partial failure. A failed reset blocks unsafe reuse. Reports preserve operation outcomes and identifiers without disclosing credentials or private payloads.
+- [x] Two independent local scenarios complete the same authenticated workflow using shared operations with different application data. Each invocation returns the expected result for its own confirmed publication.
+- [x] The owner can perform an authorized operation. The nonowner is denied that operation on the same private resource. Expired or invalid credentials never cause a fallback to a different user or provider.
+- [x] A controlled connected run uses the same operations and selected build identity. Unavailable prerequisites are distinguished from application failures. Failed staging or publication cannot be mistaken for success using an older result.
+- [x] Reset and rerun leave unrelated applications intact, including after partial failure. A failed reset blocks unsafe reuse. Reports preserve operation outcomes and identifiers without disclosing credentials or private payloads.
 
 ## Context
 

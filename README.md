@@ -135,6 +135,9 @@ with the same selection, a trusted sibling Cloud checkout and its Go
 toolchain. The [authenticated guest](CLOUD.md#authenticated-guest) checks
 owner access, nonowner denial and credential rejection before teardown.
 A zero exit applies only to this local fixture.
+For private application creation, validation, publication, invocation and
+reset, use the [authenticated scenario API](CLOUD.md#authenticated-scenarios)
+inside a trusted consumer. The CLI alone runs the access proof.
 
 Run `python3 -m suite cloud qualify --config /private/local.json` with the
 same selection and a local Go toolchain to exercise isolated TCP, UDP and

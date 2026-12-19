@@ -1,4 +1,5 @@
 """Disposable authenticated Cloud fixture. All secrets and HTTP stay inside the VM."""
+import base64
 import json
 import os
 import re
@@ -85,7 +86,11 @@ class Session:
         check(self.lab is not None, "session-closed")
         check(user in ("missing", "invalid", "owner", "nonowner"), "fixture-user")
         payload = dict(method=method, path=path)
-        if body is not None:
+        if isinstance(body, bytes):
+            check(method == "POST" and re.fullmatch(APPS+r"/u[0-9]+-[a-z0-9-]+/staging", path)
+                  and 0 < len(body) <= 1_000_000, "fixture-zip")
+            payload.update(archive=base64.b64encode(body).decode())
+        elif body is not None:
             payload.update(body=body)
         raw = self.lab.execute("/usr/local/bin/client-api", self.address, user, data=json.dumps(payload).encode())
         code, _, content = raw.partition(b"\n")
@@ -117,13 +122,15 @@ class Session:
 
 
 class Fixture:
+    scenario_grace = False
+
     def __init__(self, lab):
         self.lab = lab
 
     def actions(self, consumer):
         lab = self.lab
         actions = dict(database=lambda: lab.database(encrypted=True),
-                       engine=lambda: lab.engine_probe(persistent=True),
+                       engine=lambda: lab.engine_probe(persistent=True, scenario_grace=self.scenario_grace),
                        followup=lambda: self.followup(consumer))
         for name in STAGES:
             if name in actions:
@@ -282,7 +289,9 @@ class Fixture:
                   "owner-status")
             if consumer is not None:
                 try:
-                    consumer(session)
+                    from .scenarios import Scenarios
+                    with Scenarios(session, self.report, self.steps, self.application) as session.scenarios:
+                        consumer(session)
                 except Exception:
                     raise Error("consumer-failed") from None
         finally:
