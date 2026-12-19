@@ -139,6 +139,11 @@ For private application creation, validation, publication, invocation and
 reset, use the [authenticated scenario API](CLOUD.md#authenticated-scenarios)
 inside a trusted consumer. The authenticated command alone runs the access proof.
 
+Run `python3 -m suite cloud local-install --config /private/local.json`
+to [initialize Cloud from a checkout](CLOUD.md#local-installer) in a fresh
+guest and run all four regressions against the installer-created workloads.
+This requires JDK 21 and the pinned Cloud engine build output.
+
 Run `python3 -m suite cloud regressions --config /private/local.json --all`
 for [local regression scenarios](CLOUD.md#local-regressions) covering guarded
 network access, membership, deterministic Java extension updates, rejection

@@ -49,7 +49,7 @@ def startup(lab):
     return dict(revision=revision, observed=observations, scope="image-launcher")
 
 
-def sockets(lab, report):
+def sockets(lab, report, namespace=NS):
     binary = lab.work / "fixture"
     subprocess.run(["go", "build", "-o", binary, Path(__file__).with_name("fixture.go").resolve()],
                    capture_output=True, timeout=120, check=True, cwd=lab.work,
@@ -58,13 +58,14 @@ def sockets(lab, report):
     revision = fingerprint(lab)
     info = lab.get("node", lab.node["name"])["status"]["nodeInfo"]
     evidence = report.data["fixture"] = dict(
-        scope="isolated-pod", revision=revision, attempts=[], binary=digest(binary.read_bytes()),
+        scope="isolated-pod", namespace=namespace, revision=revision, attempts=[], binary=digest(binary.read_bytes()),
         node=lab.node, arch=info["architecture"], kernel=info["kernelVersion"],
         runtime=info["containerRuntimeVersion"], controller="default-k3s", family="IPv4")
     report.save()
 
     def execute(name, *args, data=b""):
-        return lab.kube("-n", NS, "exec", "-i", name, "--", *args, data=data).strip()
+        ns = NS if name == "protected" else namespace
+        return lab.kube("-n", ns, "exec", "-i", name, "--", *args, data=data).strip()
 
     for name in ("echo", "control", "protected"):
         spec, container = pod(BUSYBOX, name == "protected")
@@ -73,12 +74,13 @@ def sockets(lab, report):
         container.update(volumeMounts=[dict(name="bin", mountPath="/bin-test")],
                          command=["sh", "-ec", "while ! test -f /bin-test/start; do sleep 1; done; "
                                   + ("exec /bin-test/test" if name == "echo" else "exec sleep 240")])
-        lab.apply("Pod", name, spec, NS)
-        wait(lambda: ready(lab.get("pod", name, NS)), "fixture-pod")
+        ns = NS if name == "protected" else namespace
+        lab.apply("Pod", name, spec, ns)
+        wait(lambda: ready(lab.get("pod", name, ns)), "fixture-pod")
         execute(name, "sh", "-ec", "cd /bin-test; cat >test; chmod 700 test; touch start",
                 data=binary.read_bytes())
     check(execute("protected", "cat", "/sys/class/net/lo/ifalias").decode() == revision, "marker")
-    ip = ipaddress.IPv4Address(lab.get("pod", "echo", NS)["status"]["podIP"])
+    ip = ipaddress.IPv4Address(lab.get("pod", "echo", namespace)["status"]["podIP"])
     check(ip in ipaddress.IPv4Network("10.42.0.0/16"), "fixture-address")
     evidence["receiver"] = str(ip)
     expected_logs = []
@@ -103,7 +105,7 @@ def sockets(lab, report):
 
                 if role == "protected" and result in (b"echo", b"connected"):
                     incident()
-                logs = lab.kube("-n", NS, "logs", "echo").decode().splitlines()
+                logs = lab.kube("-n", namespace, "logs", "echo").decode().splitlines()
                 stage["received"] = f"{protocol} {port} {nonce}" in logs
                 if role == "protected" and stage["received"]:
                     incident()
@@ -117,7 +119,7 @@ def sockets(lab, report):
                     expected_logs.append(f"{protocol} {port} {nonce}")
             # A timeout alone has no evidentiary value. Verify the same live
             # listener saw both controls and nothing else across the window.
-            status, = lab.get("pod", "echo", NS)["status"]["containerStatuses"]
+            status, = lab.get("pod", "echo", namespace)["status"]["containerStatuses"]
             if status["restartCount"] != 0 or logs != expected_logs:
                 row["status"] = "inconclusive"
                 raise Error("capture-window")

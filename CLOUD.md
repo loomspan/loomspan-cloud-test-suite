@@ -148,6 +148,53 @@ It never contacts a real development installation.
 LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local.GuestLive -v
 ```
 
+## Local installer
+
+Use the [local prerequisites](#local-prerequisites), the Go toolchain and
+trusted sibling checkout described under [authenticated guest](#authenticated-guest),
+and the JDK 21 and pinned engine inputs for [local regressions](#local-regressions).
+Select a verified Linux amd64 checkout with a private mode 0600 file containing
+only `{"source":"checkout","candidate":"RUN"}`. Replace RUN with the build report ID.
+
+```sh
+python3 -m suite cloud local-install --config /private/local.json
+```
+
+This creates a fresh disconnected VM, encrypted PostgreSQL, a local HTTPS
+issuer, cert-manager, Traefik and single-replica Longhorn. The packaged guard
+and installer run against the guest. Check must verify all nine prerequisite
+observations. The ordinary and guarded probes must complete real DNS, TCP
+and HTTPS checks before the suite applies and reads back the node label.
+Initialize repeats preflight and creates Cloud, its credentials and policies,
+encrypted RWX shared and RWO history volumes and a trace-only NFS projection.
+
+Only the guest resolves `control.suite.test` to the simulated address
+`11.0.0.7`. A private gateway inside the VM routes that address to a
+separate network namespace with a TLS HEAD receiver. No host route,
+port or DNS entry is required. The client uses the guest CA and the
+`cloud.loomspan.localhost` name through Traefik. The public control and
+the issuer use separate names from Cloud.
+
+Compare `release` (stock checkout) with `workloads` (guest overrides).
+Each override is a new amd64 OCI index built from verified candidate blobs.
+The backend adds the issuer and control CA certificates to system trust.
+The engine adds the regression executor JAR and Java wrapper, selects the
+wrapper by PATH and sets a five-second completion grace period. The original
+launcher, guard, probes and application binaries remain in place. Temporary
+inputs and derived images are discarded. The private report records digests,
+fixture identities, all four regression outcomes and cleanup. The socket
+test runs a guarded Pod in the engine namespace with ordinary controls in
+a separate restricted namespace. Recovery deletes only the observed engine
+Pod by UID and waits for its controller to replace it and Cloud to restore B.
+
+Zero exit requires a complete run and destroyed guest. On failure, inspect
+the first failed or unmet stage and dependent skipped steps. For incomplete
+cleanup, follow the named journal procedure above. Always rerun on a new VM.
+This command grants no public connectivity, hosted authentication, email,
+multi-node or release qualification credit. To test two successful runs and
+a third with the synthetic receiver stopped, run
+`LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_install.GuestLive -v`.
+
 ## Authenticated guest
 
 Use the [local prerequisites](#local-prerequisites) and the same private

@@ -76,9 +76,24 @@ func main() {
 		contentType = "application/zip"
 		in.Body = in.Archive
 	}
-	req, err := http.NewRequest(in.Method, "http://"+ip+":8080"+in.Path, bytes.NewReader(in.Body))
+	endpoint := "http://" + ip + ":8080"
+	const ingress = "cloud.loomspan.localhost"
+	if strings.HasPrefix(user, "ingress-") {
+		user = strings.TrimPrefix(user, "ingress-")
+		ca, err := os.ReadFile("/run/ingress.pem")
+		pool := x509.NewCertPool()
+		if err != nil || !pool.AppendCertsFromPEM(ca) {
+			os.Exit(1)
+		}
+		transport.TLSClientConfig = &tls.Config{RootCAs: pool, ServerName: ingress, MinVersion: tls.VersionTLS12}
+		endpoint = "https://" + ip
+	}
+	req, err := http.NewRequest(in.Method, endpoint+in.Path, bytes.NewReader(in.Body))
 	if err != nil {
 		os.Exit(1)
+	}
+	if transport.TLSClientConfig != nil {
+		req.Host = ingress
 	}
 	req.Header.Set("Content-Type", contentType)
 	switch user {

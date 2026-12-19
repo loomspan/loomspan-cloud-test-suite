@@ -131,7 +131,7 @@ def execute(report, batch, name, retain):
         raise KeyboardInterrupt()
 
 
-CLOUD = ("build", "local", "authenticated", "regressions", "qualify", "install", "compose", "attach",
+CLOUD = ("build", "local", "local-install", "authenticated", "regressions", "qualify", "install", "compose", "attach",
          "fault-initialize", "fault-reconcile", "fault-recover", "retry", "worker", "maintenance", "recover")
 
 
@@ -143,6 +143,11 @@ def run_cloud(report, case, config, selection=()):
               (len(selection) == 1 and selection[0] in CASES), "invalid-selection")
         return run_local(report, config, authenticated=True, scenario_grace=True, regressions=selection)
     check(not selection, "invalid-selection")
+    if case == "local-install":
+        from .local import run_local
+        from .regressions import CASES
+        return run_local(report, config, installed=True, authenticated=True,
+                         scenario_grace=True, regressions=CASES)
     if case == "authenticated":
         from .local import run_local
         return run_local(report, config, authenticated=True)

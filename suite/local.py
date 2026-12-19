@@ -64,6 +64,7 @@ class Local:
         self.server = env.server
         self.node, = env.verify()["nodes"]
         self.arch = release.evidence["host"]
+        self.dependencies = {}
         self.profile = work / "network.json"
         proxy = work / "kubectl"
         proxy.write_text("#!/bin/sh\nexec /usr/bin/docker --host=unix:///var/run/docker.sock "
@@ -92,7 +93,7 @@ class Local:
 
     def import_images(self, *images):
         for image in images:
-            cached(image)
+            self.dependencies[image] = cached(image)
         for image in images:
             args = [*SOCKET, "exec", "-i", self.server, *EXEC, "ctr", "-n", "k8s.io",
                     "images", "import", "--local", "--snapshotter", "overlayfs", "-"]
@@ -138,7 +139,7 @@ class Local:
                       info["status"]["id"] == expected["configDigest"], "oci-receipt")
         return dict(arch=self.arch, images=self.release.images)
 
-    def network(self):
+    def network(self, public_host="unused.invalid"):
         self.import_images(DNS, BUSYBOX)
         wait(lambda: self.get("deployment", "coredns", "kube-system")["status"].get("readyReplicas"),
              "coredns")
@@ -168,7 +169,7 @@ class Local:
         profile = dict(Version=1, Pods="10.42.0.0/16", Services="10.43.0.0/16", DNS=dns,
                        Nodes={self.node["name"]: self.node["uid"]}, Routes=["10.0.2.0/24"],
                        Translations=[], Private=service+":8080", NFS=service+":2049",
-                       PublicHost="unused.invalid", ProbeImage=self.release.images["backend"])
+                       PublicHost=public_host, ProbeImage=self.release.images["backend"])
         self.profile.touch(mode=0o600)
         self.profile.write_text(json.dumps(profile))
         return dict(cni="flannel-1.0.0", dns=DNS, family="IPv4", tcp=[8080, 2049])
@@ -249,12 +250,14 @@ class Local:
              "ingress-tls")
         return dict(origin="https://"+HOST, status=200)
 
-    def installer(self, *args):
+    def command(self, *args):
         self.env.verify()
-        return subprocess.run([self.release.installer, *args, "--context", "default"],
-                              env=dict(PATH=str(self.work), HOME=str(self.work),
-                                       LOOMSPAN_NETWORK_PROFILE=str(self.profile)),
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
+        return ([self.release.installer, *args, "--context", "default"],
+                dict(PATH=str(self.work), HOME=str(self.work), LOOMSPAN_NETWORK_PROFILE=str(self.profile)))
+
+    def installer(self, *args):
+        argv, env = self.command(*args)
+        return subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=180)
 
     def resources(self):
         return [self.get(kind, name) for kind, name in (("namespace", "loomspan-management"),
@@ -394,16 +397,16 @@ class Local:
         return dict(revision=revision, ports=[8080, 2049], control="reachable",
                     guarded="unreachable", scope="local-tcp-fixtures")
 
-    def qualify(self, report):
+    def qualify(self, report, namespace="loomspan-engine"):
         from .guest_checks import sockets
-        return sockets(self, report)
+        return sockets(self, report, namespace)
 
     def startup(self):
         from .guest_checks import startup
         return startup(self)
 
-    def privileges(self):
-        raw = self.kube("-n", "loomspan-engine", "exec", "suite-launcher", "--",
+    def privileges(self, pod="suite-launcher"):
+        raw = self.kube("-n", "loomspan-engine", "exec", pod, "--",
                         "cat", "/proc/1/status")
         fields = dict(line.split(":", 1) for line in raw.decode().splitlines() if ":" in line)
         check(fields["Uid"].split() == ["10001"]*4 and fields["NoNewPrivs"].strip() == "1"
@@ -549,7 +552,7 @@ class Local:
 
 
 def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False,
-              regressions=()):
+              regressions=(), installed=False):
     env = VirtualMachine("cloud-" + report.id)
     names = ("release", "cluster", "network", "administrator", "workloads", "ingress",
              "certificates", "tls", "database", "prepare", "sandbox", "engine-probe",
@@ -559,6 +562,8 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         names = tuple("fixture" if n == "sandbox" else n for n in names) + ("startup", "privileges")
     if authenticated:
         from .authenticated import Fixture, STAGES
+        if installed:
+            from .local_install import InstalledFixture as Fixture, STAGES
         names = ("release", "cluster") + STAGES
     steps = {key: dict(scenario=key, status="skipped", reason="blocked") for key in names}
     group = dict(name=env.name, steps=list(steps.values()), cleanup="pending",
@@ -573,6 +578,10 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         check(authenticated and not qualify and consumer is None, "requires-disposable")
         group.update(selection=regressions, connectedGaps=["public-control", "supabase", "email"],
                      checks={case: dict(status="skipped", reason="blocked") for case in regressions})
+    if installed:
+        from .regressions import CASES
+        check(authenticated and regressions == CASES and scenario_grace, "installer-selection")
+        group.update(scope="local-install", configuration="CLOUD.md#local-installer")
     report.data["environments"].append(group)
     report.save()
 
@@ -605,6 +614,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             nonlocal release
             try:
                 cfg = json.loads(private(config).read_bytes())
+                if installed:
+                    check(set(cfg) == {"source", "candidate"} and cfg["source"] == "checkout",
+                          "checkout-required")
                 release = baseline(cfg, work)
             except FileNotFoundError:
                 raise Missing("release-file-missing") from None

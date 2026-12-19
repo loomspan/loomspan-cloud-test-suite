@@ -79,8 +79,8 @@ def connected(logs, engine):
 
 class Session:
     """Synchronous, guest-only API access for a trusted same-run consumer."""
-    def __init__(self, lab, address):
-        self.lab, self.address = lab, address
+    def __init__(self, lab, address, ingress=False):
+        self.lab, self.address, self.ingress = lab, address, ingress
 
     def request(self, user, method, path, body=None):
         check(self.lab is not None, "session-closed")
@@ -92,7 +92,8 @@ class Session:
             payload.update(archive=base64.b64encode(body).decode())
         elif body is not None:
             payload.update(body=body)
-        raw = self.lab.execute("/usr/local/bin/client-api", self.address, user, data=json.dumps(payload).encode())
+        identity = "ingress-"+user if self.ingress else user
+        raw = self.lab.execute("/usr/local/bin/client-api", self.address, identity, data=json.dumps(payload).encode())
         code, _, content = raw.partition(b"\n")
         return int(code), json.loads(content) if content else None
 

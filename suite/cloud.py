@@ -332,7 +332,7 @@ class Target:
         return dict(revision=self.revision, controls=list(CONTROLS), guarded=True,
                     preflight="verify-nodes", publicControl=self.config["publicControl"])
 
-    def network_policies(self):
+    def network_policies(self, expected_ingress=None):
         # Kubernetes unions the permissions of all matching policies. As in
         # Cloud's checkEnginePolicies, allow extra deny-only policies.
         specs = {}
@@ -350,6 +350,8 @@ class Target:
             check(names <= specs.keys(), "missing-policy")
         desired = json.loads(self.installer("render-egress"))
         check(specs[POLICY] == desired["spec"], "engine-egress")
+        if expected_ingress is not None:
+            check(all(specs[name] == spec for name, spec in expected_ingress.items()), "ingress-policy")
         return digest(json.dumps(specs, sort_keys=True).encode())
 
     def trace_projection(self, spec, shared, recorded):
