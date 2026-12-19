@@ -34,13 +34,29 @@ def additions(role, inputs):
     return buf.getvalue()
 
 
+def read(source, desc):
+    key = valid(desc["digest"], "sha256:"+ID)
+    data = source.extractfile("blobs/sha256/"+key[7:]).read()
+    check(len(data) == desc["size"] and key == "sha256:"+digest(data), "base-blob")
+    return data
+
+
+def base_image(source, reference, platform):
+    layout = json.load(source.extractfile("index.json"))
+    index, = layout["manifests"]
+    check(index["digest"] == reference.split("@")[1], "base-index")
+    base = json.loads(read(source, index))
+    desc, = [m for m in base["manifests"] if m["platform"]["architecture"] == "amd64"
+             and m["platform"]["os"] == "linux"]
+    manifest = json.loads(read(source, desc))
+    check(desc["digest"] == platform["manifestDigest"] and
+          manifest["config"]["digest"] == platform["configDigest"], "base-platform")
+    config = json.loads(read(source, manifest["config"]))
+    return layout, base, desc, manifest, config
+
+
 def derive(archive, destination, reference, platform, layer, overrides):
     with tarfile.open(archive) as source, tarfile.open(destination, "w") as out:
-        def read(desc):
-            key = valid(desc["digest"], "sha256:"+ID)
-            data = source.extractfile("blobs/sha256/"+key[7:]).read()
-            check(len(data) == desc["size"] and key == "sha256:"+digest(data), "base-blob")
-            return data
 
         def write(kind, obj):
             data = obj if isinstance(obj, bytes) else json.dumps(obj, sort_keys=True).encode()
@@ -48,18 +64,9 @@ def derive(archive, destination, reference, platform, layer, overrides):
             put(out, "blobs/sha256/"+key, data)
             return dict(mediaType=MEDIA+kind, digest="sha256:"+key, size=len(data))
 
-        layout = json.load(source.extractfile("index.json"))
-        index, = layout["manifests"]
-        check(index["digest"] == reference.split("@")[1], "base-index")
-        base = json.loads(read(index))
-        desc, = [m for m in base["manifests"] if m["platform"]["architecture"] == "amd64"
-                 and m["platform"]["os"] == "linux"]
-        manifest = json.loads(read(desc))
-        check(desc["digest"] == platform["manifestDigest"] and
-              manifest["config"]["digest"] == platform["configDigest"], "base-platform")
-        config = json.loads(read(manifest["config"]))
+        layout, base, desc, manifest, config = base_image(source, reference, platform)
         for item in manifest["layers"]:
-            put(out, "blobs/sha256/"+item["digest"][7:], read(item))
+            put(out, "blobs/sha256/"+item["digest"][7:], read(source, item))
         extra = write("layer.v1.tar", layer)
         manifest["layers"].append(extra)
         config["rootfs"]["diff_ids"].append(extra["digest"])
@@ -78,27 +85,35 @@ def derive(archive, destination, reference, platform, layer, overrides):
                  layer=extra["digest"], overrides=overrides))
 
 
-def workloads(lab):
+def inputs_for(lab):
     work = lab.work/"executor"
     work.mkdir(mode=0o700)
     jar = compile_fixture(work, lab.release.evidence["framework"])
     roots = [lab.execute("cat", "/run/"+name+".pem") for name in ("issuer", "control")]
-    release = copy.copy(lab.release)
+    return jar, roots
+
+
+def guest_release(base, directory, jar, roots):
+    release = copy.copy(base)
     release.images, release.archives = {}, {}
     oci = {}
     for role, inputs, overrides in [
             ("backend", roots, {}),
             ("engine", jar, dict(PATH="/suite:/usr/local/bin:/usr/bin:/bin",
                                  LOOMSPAN_OBSERVABILITY_COMPLETIONGRACETTL="5s"))]:
-        platform = lab.release.evidence["oci"][role]["platforms"]["amd64"]
-        archive = release.archives[role] = lab.work/(role+".tar")
-        release.images[role], result = derive(lab.release.archives[role], archive,
-            lab.release.images[role], platform, additions(role, inputs), overrides)
+        platform = base.evidence["oci"][role]["platforms"]["amd64"]
+        archive = release.archives[role] = directory/(role+".tar")
+        release.images[role], result = derive(base.archives[role], archive,
+            base.images[role], platform, additions(role, inputs), overrides)
         oci[role] = dict(platforms=dict(amd64=result))
     release.evidence = dict(images=release.images, oci=oci, executor=digest(jar),
                             wrapper=digest(WRAPPER.encode()), roots=list(map(digest, roots)),
-                            source="guest-only", base=lab.release.images)
-    lab.release = release
+                            source="guest-only", base=base.images)
+    return release
+
+
+def workloads(lab):
+    lab.release = release = guest_release(lab.release, lab.work, *inputs_for(lab))
     lab.workloads()
     profile = json.loads(lab.profile.read_text())
     profile["ProbeImage"] = release.images["backend"]

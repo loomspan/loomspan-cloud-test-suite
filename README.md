@@ -149,6 +149,10 @@ to [reproduce one installer failure or repeat a working installation](CLOUD.md#l
 Add a single `case` to the private checkout selection. Each case gets its
 own guest and checks the documented recovery or refusal before teardown.
 
+Run `python3 -m suite cloud local-upgrade --config /private/upgrade.json`
+to [rehearse a reviewed Cloud image change and rollback](CLOUD.md#local-upgrade)
+on one populated guest with two verified checkout builds.
+
 Run `python3 -m suite cloud regressions --config /private/local.json --all`
 for [local regression scenarios](CLOUD.md#local-regressions) covering guarded
 network access, membership, deterministic Java extension updates, rejection

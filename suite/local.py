@@ -552,8 +552,14 @@ class Local:
 
 
 def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False,
-              regressions=(), installed=False, retry=None, maintenance=None):
-    if maintenance is not None:
+              regressions=(), installed=False, retry=None, maintenance=None, upgrade=None):
+    if upgrade is not None:
+        from .local_upgrade import load_pair, validate
+        check(installed and authenticated and scenario_grace and consumer is None
+              and maintenance is None and not (qualify or regressions or retry), "requires-disposable")
+        validate(upgrade)
+        selected = ("network", "baseline", "upgrade", "rollback")
+    elif maintenance is not None:
         from .local_maintenance import sequence
         check(installed and authenticated and scenario_grace and consumer is None
               and not (qualify or regressions or retry), "requires-disposable")
@@ -572,6 +578,8 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             from .local_install import InstalledFixture as Fixture, STAGES
         if maintenance:
             from .local_maintenance import MaintenanceFixture as Fixture
+        if upgrade:
+            from .local_upgrade import UpgradeFixture as Fixture
         if retry:
             from .local_retry import RetryFixture as Fixture, stages
             STAGES = stages(retry)
@@ -589,8 +597,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         check(authenticated and not qualify and consumer is None, "requires-disposable")
         group.update(selection=regressions, connectedGaps=["public-control", "supabase", "email"],
                      checks={case: dict(status="skipped", reason="blocked") for case in regressions})
-    if maintenance:
-        group.update(scope="local-maintenance", case=maintenance["case"], configuration="CLOUD.md#local-maintenance",
+    if maintenance or upgrade:
+        scope = "local-upgrade" if upgrade else "local-maintenance"
+        group.update(scope=scope, case="upgrade" if upgrade else maintenance["case"], configuration="CLOUD.md#"+scope,
                      connectedGaps=["public-control", "supabase", "email"],
                      checks={key: dict(status="skipped", reason="blocked") for key in selected})
     elif retry:
@@ -627,12 +636,17 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
 
     with TemporaryDirectory() as directory:
         work = Path(directory)
-        release = lab = None
+        release = lab = pair = None
 
         def load():
-            nonlocal release
+            nonlocal release, pair
             try:
                 cfg = json.loads(private(config).read_bytes())
+                if upgrade:
+                    check(cfg == upgrade, "invalid-selection")
+                    pair = load_pair(cfg, work)
+                    release = pair["A"]
+                    return {k: v.evidence for k, v in pair.items()}
                 if maintenance:
                     check(cfg == maintenance, "invalid-selection")
                     cfg.pop("case")
@@ -698,7 +712,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             if steps["cluster"]["status"] == "pass":
                 if authenticated:
                     fixture = Fixture(lab)
-                    if maintenance:
+                    if upgrade:
+                        fixture.builds = pair
+                    if maintenance or upgrade:
                         fixture.checks = group["checks"]
                         consumer = fixture.exercise
                     if retry:
@@ -721,7 +737,7 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             report.data["error"] = reason(exc)
         finally:
             group["gaps"] = [name for name in names if steps[name]["status"] != "pass"]
-            if maintenance:
+            if maintenance or upgrade:
                 blocker = next((k for k, v in group["checks"].items() if v["status"] == "fail"), None)
                 for item in group["checks"].values():
                     if item["status"] != "pass":

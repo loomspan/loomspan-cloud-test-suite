@@ -12,10 +12,10 @@ Developers can determine whether a candidate upgrades a populated installation s
 
 ## Acceptance criteria
 
-- [ ] A repeatable disposable run proves A served a confirmed application before upgrading and B serves the same application and expected result afterward. Reused version labels cannot conceal identical or mismatched artifacts.
-- [ ] Access controls, variables, pre-upgrade history, encrypted storage and protection survive the transition. Incompatible or mixed revisions fail safely.
-- [ ] Successful rollback restores the expected A identities and behavior. Where unsupported, refusal leaves a demonstrably working, protected B deployment and documents the safe recovery path.
-- [ ] Reports link both builds and transition outcomes without credentials. Cleanup leaves unrelated installations intact.
+- [x] A repeatable disposable run proves A served a confirmed application before upgrading and B serves the same application and expected result afterward. Reused version labels cannot conceal identical or mismatched artifacts.
+- [x] Access controls, variables, pre-upgrade history, encrypted storage and protection survive the transition. Incompatible or mixed revisions fail safely.
+- [x] Successful rollback restores the expected A identities and behavior. Where unsupported, refusal leaves a demonstrably working, protected B deployment and documents the safe recovery path.
+- [x] Reports link both builds and transition outcomes without credentials. Cleanup leaves unrelated installations intact.
 
 ## Context
 

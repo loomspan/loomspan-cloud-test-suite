@@ -218,7 +218,7 @@ class InstalledFixture(Fixture):
         entries = {item["Name"]: item.get("UID") for item in record["Entries"]}
         expected = dict(Namespaces={ns: uid(self.get("namespace", ns)) for ns in [MGMT, ENGINE]},
                         ConfigDigest=digest(CONFIG.encode()), Issuer=ISSUER, Hostname=HOST,
-                        Image=self.release.images["backend"], IngressSecret="ingress",
+                        Image=getattr(self, "bootstrap_image", self.release.images["backend"]), IngressSecret="ingress",
                         PostgresSecret="postgres", PasswordKey="password", CAKey="ca.crt",
                         Capacity="1Gi", HistoryCapacity="1Gi")
         check(record["Version"] == 1 and record["Complete"] is True and state["immutable"] is True

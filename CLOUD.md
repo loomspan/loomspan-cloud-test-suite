@@ -240,6 +240,65 @@ The [local installer limitations](#local-installer) apply, including no release
 qualification credit. To exercise combined and targeted runs in separate guests,
 use `LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_maintenance.GuestLive -v`.
 
+## Local upgrade
+
+Use the [local installer prerequisites](#local-installer) and
+[build each checkout](#build-a-checkout) from a separate clean Git clone
+at its reviewed commit. Keep the two passing build reports and their
+candidate directories. Neither build needs publication. The initial pair is
+`ad6619c87cf8fd6f864991ac1ee3ab6dcb2ea691` (A) followed by
+`fc17d8a99f224536555b6143b949c55a05cbfbd7` (B). Both use the same beta label.
+Use their 32-character lowercase hexadecimal **build run IDs** in a private
+mode 0600 file outside Git.
+
+```json
+{"source":"checkout","candidate":"A_RUN_ID","upgrade":"B_RUN_ID"}
+```
+
+```sh
+python3 -m suite cloud local-upgrade --config /private/upgrade.json
+```
+
+The suite validates both installer bundles and OCI archives before creating
+a guest. At least one workload must have a different amd64 payload, filesystem
+layer sequence, config, manifest and index. A shared engine is allowed. To
+extend `REVIEWED` in `suite/local_upgrade.py`, first check both directions
+against Cloud's K3s runbook and installer README, including schema, bootstrap,
+settings, engine, Framework pin, guard and policy compatibility. Record the
+ordered commits and exact reviewed guard hashes for amd64 and arm64. For
+the initial pair the helpers differ only in build IDs and embedded Git
+revision and time. An unreviewed helper fails selection, including a rebuild
+with a different toolchain that changes those bytes. A passing pair supplies
+no general beta downgrade guarantee.
+
+The installer initializes A, publishes and invokes the
+[maintenance application](#local-maintenance), then runs B's Reconcile and
+A's Reconcile with each build's explicit workload pair. The K3s version,
+node, installed A guard binary and guard rules stay fixed throughout.
+Only the probe image changes in
+the network profile. This is separate from site maintenance and K3s upgrades.
+The private report links `release` (stock artifacts) and `workloads`
+(guest images). Both builds use the same temporary trust roots and fixture
+executor. The issuer and public HTTPS receiver are simulations. Hosted auth,
+email and public connectivity remain untested and release credit stays false.
+
+Inspect `checks` for network isolation, baseline, upgrade and rollback.
+Each serving check verifies the original application, receipt, access,
+variable-dependent result, quotas and exact prior history plus one new row.
+Compare running image IDs, process replacements, stable policy and installation
+identities, encrypted storage and credential checks. A failed gate blocks later
+transitions. A timeout can leave a partially applied update. Preserve the
+report and builds, investigate the first failed stage and check reset and
+guest cleanup. For a known compatible partial rollout Cloud documents retry
+with the same intended images after correcting the cause. Never force a
+downgrade on uncertain state. Rerun this rehearsal on a fresh guest.
+
+For the automated check set `A` and `B` to those same build run IDs.
+
+```sh
+LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE="$A" LOOMSPAN_UPGRADE="$B" python3 -m unittest tests.test_local_upgrade.GuestLive -v
+```
+
 ## Local retry
 
 Use the [local installer prerequisites and guest overrides](#local-installer).

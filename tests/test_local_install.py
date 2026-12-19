@@ -276,6 +276,15 @@ class Installer(unittest.TestCase):
             metadata=dict(uid=installation), data={"bootstrap.json":json.dumps(record)})
         fixture.get = lambda *args: resources[args]
         self.assertIsNone(fixture.credentials(installation))
+        with patch.dict(fixture.release.images, backend="new-backend"):
+            with self.assertRaisesRegex(Error, "bootstrap-record"):
+                fixture.credentials(installation)
+            with patch.object(fixture, "bootstrap_image", "backend", create=True):
+                self.assertIsNone(fixture.credentials(installation))
+                with patch.dict(record["Inputs"], Image="new-backend"), patch.dict(
+                        resources["configmap","loomspan-storage-state",MGMT]["data"],
+                        {"bootstrap.json": json.dumps(record)}), self.assertRaisesRegex(Error, "bootstrap-record"):
+                    fixture.credentials(installation)
         for obj, field, value in [(volume,"immutable",False), (variable,"immutable",False),
                                   (console["metadata"],"uid",str(uuid4())), (console,"immutable",False),
                                   (console["data"],"api-key",b64encode(b"b"*64).decode()),
