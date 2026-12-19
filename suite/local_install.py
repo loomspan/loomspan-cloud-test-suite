@@ -61,6 +61,20 @@ class InstalledFixture(Fixture):
             umask 077
             cat >/usr/local/bin/suite-control
             chmod 700 /usr/local/bin/suite-control
+        """, data=dest.read_bytes())
+        self.receiver()
+        lab.kube("-n", "kube-system", "create", "configmap", "coredns-custom",
+                 "--from-literal=control.server="+CONTROL+":53 {\n hosts {\n 11.0.0.7 "+CONTROL+"\n }\n}")
+        lab.kube("-n", "kube-system", "rollout", "restart", "deployment/coredns")
+        wait(lambda: b"11.0.0.7" in lab.kube("exec", "deployment/suite-controls", "--",
+             "nslookup", CONTROL+"."), "control-dns")
+        lab.execute("systemctl", "is-active", "suite-control")
+        return dict(address="11.0.0.7", host=CONTROL, simulated=True, gateway="10.55.0.2",
+                    binaries={k: digest((lab.work/k).read_bytes()) for k in ("issuer", "client-api", "control")})
+
+    def receiver(self):
+        self.lab.execute("sh", "-ec", r"""
+            umask 077
             kubectl get secret control -o 'jsonpath={.data.ca\.crt}' | base64 -d >/run/control.pem
             kubectl get secret control -o 'jsonpath={.data.tls\.key}' | base64 -d >/run/control.key
             kubectl get secret control -o 'jsonpath={.data.tls\.crt}' | base64 -d >/run/control.crt
@@ -77,15 +91,7 @@ class InstalledFixture(Fixture):
             ip route add default via 10.55.0.2 table 77
             ip rule add to 11.0.0.7/32 lookup 77
             systemd-run --unit=suite-control /usr/bin/ip netns exec receiver /usr/local/bin/suite-control
-        """, data=dest.read_bytes())
-        lab.kube("-n", "kube-system", "create", "configmap", "coredns-custom",
-                 "--from-literal=control.server="+CONTROL+":53 {\n hosts {\n 11.0.0.7 "+CONTROL+"\n }\n}")
-        lab.kube("-n", "kube-system", "rollout", "restart", "deployment/coredns")
-        wait(lambda: b"11.0.0.7" in lab.kube("exec", "deployment/suite-controls", "--",
-             "nslookup", CONTROL+"."), "control-dns")
-        lab.execute("systemctl", "is-active", "suite-control")
-        return dict(address="11.0.0.7", host=CONTROL, simulated=True, gateway="10.55.0.2",
-                    binaries={k: digest((lab.work/k).read_bytes()) for k in ("issuer", "client-api", "control")})
+        """)
 
     def administrator(self):
         evidence = self.lab.administrator()
@@ -175,8 +181,8 @@ class InstalledFixture(Fixture):
         check(lab.execute("cat", "/run/heads") == b"HHHH", "initialize-control")
         return dict(ready=True, heads=2, hostname=HOST)
 
-    def kube(self, *args):
-        return self.lab.kube(*args)
+    def kube(self, *args, **kwargs):
+        return self.lab.kube(*args, **kwargs)
 
     def installer(self, operation):
         check(operation == "render-egress", "unexpected-operation")
@@ -242,17 +248,17 @@ class InstalledFixture(Fixture):
               and owned("configmap", "loomspan-console-key-initialized") ==
               dict(version="1", keySHA256=digest(key)), "console-credential")
 
-    def controller(self, pod, deployment):
+    def controller(self, pod, deployment, ns=ENGINE, name="execution-engine"):
         def owner(child, kind):
             ref, = [r for r in child["metadata"]["ownerReferences"] if r.get("controller")]
             check(ref["kind"] == kind and ref["apiVersion"] == "apps/v1", "controller")
             return ref
 
         ref = owner(pod, "ReplicaSet")
-        rs = self.get("replicaset", ref["name"], ENGINE)
+        rs = self.get("replicaset", ref["name"], ns)
         parent = owner(rs, "Deployment")
         check(uid(rs) == ref["uid"] and not rs["metadata"].get("deletionTimestamp")
-              and parent["uid"] == deployment and parent["name"] == "execution-engine", "controller")
+              and parent["uid"] == deployment and parent["name"] == name, "controller")
         return uid(rs)
 
     def engine(self):
@@ -350,12 +356,18 @@ class InstalledFixture(Fixture):
     def session(self):
         return Session(self.lab, self.address, ingress=True)
 
-    def replace(self):
+    def disposable(self, case):
         lab = self.lab
         env = lab.env
-        check(self.checks["recovery"]["status"] == "running" and type(env) is VirtualMachine
+        check(self.checks.get(case, {}).get("status") == "running" and type(env) is VirtualMachine
               and env.created and env.name == "cloud-"+self.report.id and env.state["external"] is False
               and env.server == lab.server, "requires-disposable")
+        env.verify()
+
+    def replace(self):
+        self.disposable("recovery")
+        lab = self.lab
+        env = lab.env
         self.health()
         old = self.identity["workloads"]["engine"]
         pod = self.engine()

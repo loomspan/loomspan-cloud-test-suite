@@ -552,7 +552,13 @@ class Local:
 
 
 def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False,
-              regressions=(), installed=False, retry=None):
+              regressions=(), installed=False, retry=None, maintenance=None):
+    if maintenance is not None:
+        from .local_maintenance import sequence
+        check(installed and authenticated and scenario_grace and consumer is None
+              and not (qualify or regressions or retry), "requires-disposable")
+        check(isinstance(maintenance, dict), "invalid-selection")
+        selected = sequence(maintenance.get("case"))
     env = VirtualMachine("cloud-" + report.id)
     names = ("release", "cluster", "network", "administrator", "workloads", "ingress",
              "certificates", "tls", "database", "prepare", "sandbox", "engine-probe",
@@ -564,6 +570,8 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         from .authenticated import Fixture, STAGES
         if installed:
             from .local_install import InstalledFixture as Fixture, STAGES
+        if maintenance:
+            from .local_maintenance import MaintenanceFixture as Fixture
         if retry:
             from .local_retry import RetryFixture as Fixture, stages
             STAGES = stages(retry)
@@ -581,7 +589,11 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
         check(authenticated and not qualify and consumer is None, "requires-disposable")
         group.update(selection=regressions, connectedGaps=["public-control", "supabase", "email"],
                      checks={case: dict(status="skipped", reason="blocked") for case in regressions})
-    if retry:
+    if maintenance:
+        group.update(scope="local-maintenance", case=maintenance["case"], configuration="CLOUD.md#local-maintenance",
+                     connectedGaps=["public-control", "supabase", "email"],
+                     checks={key: dict(status="skipped", reason="blocked") for key in selected})
+    elif retry:
         check(installed and authenticated and not (regressions or consumer or qualify), "requires-disposable")
         group.update(scope="local-retry", case=retry, configuration="CLOUD.md#local-retry",
                      connectedGaps=["public-control", "supabase", "email"])
@@ -621,6 +633,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             nonlocal release
             try:
                 cfg = json.loads(private(config).read_bytes())
+                if maintenance:
+                    check(cfg == maintenance, "invalid-selection")
+                    cfg.pop("case")
                 if retry:
                     check(cfg.pop("case") == retry, "invalid-selection")
                 if installed:
@@ -683,6 +698,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             if steps["cluster"]["status"] == "pass":
                 if authenticated:
                     fixture = Fixture(lab)
+                    if maintenance:
+                        fixture.checks = group["checks"]
+                        consumer = fixture.exercise
                     if retry:
                         fixture.group = group
                         consumer = fixture.exercise
@@ -703,6 +721,15 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             report.data["error"] = reason(exc)
         finally:
             group["gaps"] = [name for name in names if steps[name]["status"] != "pass"]
+            if maintenance:
+                blocker = next((k for k, v in group["checks"].items() if v["status"] == "fail"), None)
+                for item in group["checks"].values():
+                    if item["status"] != "pass":
+                        report.data.setdefault("error", "maintenance-incomplete")
+                    if item["status"] == "fail":
+                        item.setdefault("reason", "check-failed")
+                    if item["status"] == "skipped":
+                        item["reason"] = "blocked-by-"+(blocker or next(iter(group["gaps"]), "setup"))
             if regressions and any(c["status"] != "pass" for c in group["checks"].values()):
                 report.data.setdefault("error", "regressions-incomplete")
             if authenticated and group["gaps"]:

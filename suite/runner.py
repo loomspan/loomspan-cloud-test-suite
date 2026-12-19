@@ -131,7 +131,7 @@ def execute(report, batch, name, retain):
         raise KeyboardInterrupt()
 
 
-CLOUD = ("build", "local", "local-install", "local-retry", "authenticated", "regressions", "qualify", "install", "compose", "attach",
+CLOUD = ("build", "local", "local-install", "local-retry", "local-maintenance", "authenticated", "regressions", "qualify", "install", "compose", "attach",
          "fault-initialize", "fault-reconcile", "fault-recover", "retry", "worker", "maintenance", "recover")
 
 
@@ -143,15 +143,20 @@ def run_cloud(report, case, config, selection=()):
               (len(selection) == 1 and selection[0] in CASES), "invalid-selection")
         return run_local(report, config, authenticated=True, scenario_grace=True, regressions=selection)
     check(not selection, "invalid-selection")
-    if case == "local-retry":
+    if case in ("local-retry", "local-maintenance"):
         from .docker import Error
         from .local import run_local
         from .local_retry import selection_from
+        if case == "local-maintenance":
+            from .local_maintenance import selection_from
         try:
             selected = selection_from(config)
         except Error as exc:
             report.data["error"] = reason(exc)
             return report.finish()
+        if case == "local-maintenance":
+            return run_local(report, config, installed=True, authenticated=True,
+                             scenario_grace=True, maintenance=selected)
         return run_local(report, config, installed=True, authenticated=True, retry=selected)
     if case == "local-install":
         from .local import run_local

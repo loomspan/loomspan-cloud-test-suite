@@ -35,6 +35,9 @@ def build_guest(label):
 
 
 class VirtualMachine(Environment):
+    def boot_id(self):
+        return valid(self.command("cat", "/proc/sys/kernel/random/boot_id", timeout=10).decode().strip(), UID)
+
     def command(self, *args, data=b"", timeout=60):
         verify_resources(self.state)
         return docker("exec", "-i", self.server, *EXEC, *args, data=data, timeout=timeout)

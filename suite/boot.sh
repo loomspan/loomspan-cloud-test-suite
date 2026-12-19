@@ -10,7 +10,7 @@ cp /run/client.pub /guest/root/.ssh/authorized_keys
 ssh-keygen -q -t ed25519 -N '' -f /guest/etc/ssh/ssh_host_ed25519_key
 truncate -s 24G /lab.raw
 mkfs.ext4 -q -m 1 -d /guest /lab.raw
-exec qemu-system-x86_64 -accel kvm -cpu host -smp 4 -m 6144 -no-reboot \
+exec qemu-system-x86_64 -accel kvm -cpu host -smp 4 -m 6144 \
     -nodefaults -display none -serial stdio -monitor none \
     -drive file=/lab.raw,format=raw,if=virtio,discard=unmap \
     -kernel /guest/boot/vmlinuz-* -initrd /guest/boot/initrd.img-* \

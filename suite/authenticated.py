@@ -123,6 +123,7 @@ class Session:
 
 
 class Fixture:
+    persistent_issuer = False
     scenario_grace = False
     checks = None
 
@@ -183,8 +184,13 @@ class Fixture:
                          command=["sh", "-ec", "while ! test -f /fixture/start; do sleep 1; done; "
                                   "exec /fixture/tool serve -dir /fixture/state -listen 0.0.0.0:8443"],
                          volumeMounts=[dict(name="fixture", mountPath="/fixture")])
-        lab.apply("Pod", name, dict(automountServiceAccountToken=False, restartPolicy="Never",
-                  volumes=[dict(name="fixture", emptyDir={})], containers=[container]), labels=dict(app=name))
+        volume = dict(emptyDir={})
+        if self.persistent_issuer:
+            lab.execute("install", "-d", "-m", "700", "/etc/loomspan/issuer")
+            volume = dict(hostPath=dict(path="/etc/loomspan/issuer", type="Directory"))
+        lab.apply("Pod", name, dict(automountServiceAccountToken=False,
+                  restartPolicy="Always" if self.persistent_issuer else "Never",
+                  volumes=[dict(name="fixture", **volume)], containers=[container]), labels=dict(app=name))
         lab.apply("Service", name, dict(selector=dict(app=name), ports=[dict(port=8443)]))
         wait(lambda: ready(lab.get("pod", name)), "issuer-pod")
         lab.kube("exec", "-i", name, "--", "sh", "-ec", "umask 077; cat >/fixture/tool; "

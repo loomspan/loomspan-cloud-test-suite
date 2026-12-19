@@ -195,6 +195,51 @@ multi-node or release qualification credit. To test two successful runs and
 a third with the synthetic receiver stopped, run
 `LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_install.GuestLive -v`.
 
+## Local maintenance
+
+Use the [local installer prerequisites and guest overrides](#local-installer).
+Create a private mode 0600 file outside Git with exactly these fields, replacing
+RUN with your retained build report ID.
+
+```json
+{"source":"checkout","candidate":"RUN","case":"all"}
+```
+
+```sh
+python3 -m suite cloud local-maintenance --config /private/maintenance.json
+```
+
+Each run installs a fresh guest, checks network isolation and creates one test
+application alongside the installer proof application. After verifying denial,
+the suite grants Manager access, saves a random variable and publishes an echo
+skill that uses its value. It records a successful invocation before maintenance.
+Choose one case or run `all` in the following order.
+
+| Case | Required change |
+| --- | --- |
+| `reconcile` | Run packaged Reconcile twice. Both must leave healthy processes untouched. |
+| `settings` | Atomically change only this application's manual upload quota in the mounted config directory. Check reload and another Reconcile without restarting either workload. |
+| `backend` | Replace the backend Pod by UID and reconnect to the same engine. |
+| `engine` | Replace the guarded engine Pod by UID and observe a new engine instance. |
+| `reboot` | Reboot Linux inside the same owned VM. Require a changed boot ID and fresh backend and engine processes on the same cluster and node. |
+
+The issuer uses a private directory on the disposable guest disk. Reboot
+restores temporary trust files and the isolated HTTPS receiver. No installation,
+database setup, user grant, variable write or publication runs again for recovery.
+The combined run also checks that the edited settings survive reboot.
+
+Read `checks` in the private report for process identities, effective limits,
+history counts and the first invocation after each transition. The suite checks
+the prior history rows, confirmed publication, permissions, variable-dependent
+result, guard, credentials and encrypted storage. It keeps credential values,
+caller details, invocation arguments, results and session IDs out of the report.
+A failed check blocks later checks. The suite attempts application reset and
+guest destruction even after failure. Inspect `reset` and `cleanup` before
+retrying on a new guest. Incomplete checks or cleanup return nonzero.
+The [local installer limitations](#local-installer) apply, including no release
+qualification credit. To exercise combined and targeted runs in separate guests,
+use `LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_maintenance.GuestLive -v`.
+
 ## Local retry
 
 Use the [local installer prerequisites and guest overrides](#local-installer).
