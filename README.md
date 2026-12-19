@@ -137,7 +137,13 @@ owner access, nonowner denial and credential rejection before teardown.
 A zero exit applies only to this local fixture.
 For private application creation, validation, publication, invocation and
 reset, use the [authenticated scenario API](CLOUD.md#authenticated-scenarios)
-inside a trusted consumer. The CLI alone runs the access proof.
+inside a trusted consumer. The authenticated command alone runs the access proof.
+
+Run `python3 -m suite cloud regressions --config /private/local.json --all`
+for [local regression scenarios](CLOUD.md#local-regressions) covering guarded
+network access, membership, deterministic Java extension updates, rejection
+and engine replacement. Each run uses a fresh guest. Publication and recovery
+also require JDK 21 and the pinned Cloud engine build output.
 
 Run `python3 -m suite cloud qualify --config /private/local.json` with the
 same selection and a local Go toolchain to exercise isolated TCP, UDP and

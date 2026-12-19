@@ -56,6 +56,15 @@ class Scenarios:
             raise Error("unsafe-reuse")
 
     def workflow(self, scenario, pack, skill, inputs, expected):
+        with self.application(scenario) as app:
+            revision = app.stage(pack)
+            confirmed = app.publish(revision)
+            session, result = app.invoke(skill, inputs, expected)
+            app.current(confirmed)
+            return Result(app.app, revision, confirmed["requestId"], confirmed["targetVersion"], session, result)
+
+    @contextmanager
+    def application(self, scenario):
         check(self.active and not self.busy and not self.blocked, "scenario-unavailable")
         slug = "s" + self.report.id[:8] + "-" + digest(scenario.encode())[-8:] + "-" + token_hex(8)
         step = dict(scenario=slug, status="running", operations=[])
@@ -64,9 +73,9 @@ class Scenarios:
         self.busy = True
         try:
             try:
-                result = attempt.perform(slug, pack, skill, inputs, expected)
+                attempt.create(slug)
+                yield attempt
                 step.update(status="pass")
-                return result
             except BaseException as exc:
                 step.update(status="fail", reason=attempt.operation)
                 if not isinstance(exc, Exception):
@@ -86,6 +95,7 @@ class Scenarios:
                     self.blocked = True
                     step.update(reset="unresolved")
         finally:
+            attempt.run = None
             self.busy = False
             self.report.save()
 
@@ -98,6 +108,7 @@ class _Application:
         self.run, self.step = run, step
 
     def call(self, operation, path, body=None, *, role="owner", method=None, codes=(200,)):
+        check(self.run and self.run.active, "scenario-unavailable")
         self.operation = operation
         method = method or ("POST" if body is not None else "GET")
         event = dict(operation=operation, role=role)
@@ -111,6 +122,9 @@ class _Application:
         if code == 401:
             self.run.blocked = True
         check(code in codes, "http")
+        if code == 204:
+            check(data is None, "response")
+            return None
         check(code == 404 or isinstance(data, dict), "response")
         return None if code == 404 else data
 
@@ -119,7 +133,7 @@ class _Application:
         data = self.call("control", "/"+app+"/status")
         check(data["applicationId"] == app, "control")
 
-    def perform(self, slug, pack, skill, inputs, expected):
+    def create(self, slug):
         self.control()
         created = self.call("create", "", dict(slug=slug), codes=(201,))
         app = created["applicationId"]
@@ -132,21 +146,33 @@ class _Application:
         status = self.call("owner", self.path+"/status")
         check(status["applicationId"] == app, "owner")
         self.call("privacy", self.path+"/status", role="nonowner", codes=(404,))
+
+    def stage(self, pack, diagnostic=None):
         self.operation = "pack"
-        archive = pack(app)
+        archive = pack(self.app)
         check(isinstance(archive, bytes) and 0 < len(archive) <= 1_000_000, "pack")
         staged = self.call("stage", self.path+"/staging", archive)
         revision = identifier(staged["stagedRevisionId"])
         self.step.update(revision=digest(revision.encode()))
-        self.validation(staged, revision)
+        self.validation(staged, revision, diagnostic)
         self.validation(self.call("validate", self.path+"/validate",
-                                  dict(stagedRevisionId=revision)), revision)
+                                  dict(stagedRevisionId=revision)), revision, diagnostic)
+        return revision
+
+    def publish(self, revision, diagnostic=None):
         receipt = self.call("publish", self.path+"/publish",
-                            dict(selectedRevisionId=revision, currentStagedRevisionId=revision))
+                            dict(selectedRevisionId=revision, currentStagedRevisionId=revision),
+                            codes=(422,) if diagnostic else (200,))
         request = identifier(receipt["requestId"])
         check(re.fullmatch("[A-Za-z0-9_-]+", request), "request")
         version = identifier(receipt["targetVersion"])
         self.step.update(request=digest(request.encode()), version=digest(version.encode()))
+        if diagnostic:
+            check(receipt["operation"] == "publish" and receipt["status"] == "failed"
+                  and "code" not in receipt and "confirmedAt" not in receipt
+                  and isinstance(receipt["message"], str) and diagnostic in receipt["message"], "rejection")
+            check(self.call("rejected", self.path+"/requests/"+request) == receipt, "receipt")
+            return receipt
         self.receipt(receipt, request, version)
         for _ in poll():
             confirmed = self.call("confirm", self.path+"/requests/"+request)
@@ -155,22 +181,30 @@ class _Application:
                 break
             check(receipt["status"] == "pending", "regression")
         self.current(confirmed)
+        return confirmed
+
+    def invoke(self, skill, inputs, expected):
         self.operation = "invoke"
         check(isinstance(inputs, dict) and isinstance(expected, str), "invocation")
         response = self.call("invoke", self.path+"/invoke", dict(skill=skill, input=inputs))
         session = response["sessionId"]
         check(not response.get("outcome") and isinstance(session, str) and session.strip()
               and response["result"] == expected, "result")
-        self.current(confirmed)
-        return Result(app, revision, request, version, session, response["result"])
+        return session, response["result"]
 
     @staticmethod
-    def validation(data, revision):
+    def validation(data, revision, diagnostic):
         v = data["validation"]
         engine = v["engineReport"]
         check(data["stagedRevisionId"] == revision and v["status"] == "completed"
-              and engine["valid"] is True and engine["issues"] == []
               and v["cloudIssues"] == [] and v["missingVariables"] == [], "validation")
+        if diagnostic:
+            issue, = engine["issues"]
+            check(engine["valid"] is False and issue["severity"] == "ERROR"
+                  and issue["sourceName"] == "loomspan/skills/echo.yaml" and issue["fieldPath"] == "executor"
+                  and isinstance(issue["message"], str) and diagnostic in issue["message"], "diagnostic")
+        else:
+            check(engine["valid"] is True and engine["issues"] == [], "validation")
 
     @staticmethod
     def receipt(data, request, version):
@@ -179,10 +213,13 @@ class _Application:
               (data["status"] == "succeeded" and isinstance(data["confirmedAt"], str)
                and data["confirmedAt"].strip())), "receipt")
 
-    def current(self, confirmed):
+    def current(self, confirmed, failed=None):
         status = self.call("serving", self.path+"/status")
         check(status["applicationId"] == self.app and status["servingStatus"] == "serving"
-              and status["latestOperation"] == confirmed, "serving")
+              and status["latestOperation"] == (failed or confirmed), "serving")
+        if failed:
+            check(status["lastConfirmation"] == dict(operation="publish", confirmedAt=confirmed["confirmedAt"]),
+                  "confirmation")
         packs = self.call("current", self.path+"/packs")
         check(all(type(p["current"]) is bool for p in packs["published"]), "current")
         versions = [p["publicationVersion"] for p in packs["published"] if p["current"]]

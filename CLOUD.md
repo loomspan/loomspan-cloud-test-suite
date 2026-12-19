@@ -201,6 +201,48 @@ on an authorized local Docker/KVM host, use the retained checkout candidate.
 LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_authenticated.GuestLive -v
 ```
 
+## Local regressions
+
+Use the [authenticated guest](#authenticated-guest) prerequisites and private
+selection. Choose one selector per run.
+
+```sh
+python3 -m suite cloud regressions --config /private/local.json --scenario publication
+python3 -m suite cloud regressions --config /private/local.json --group isolation
+python3 -m suite cloud regressions --config /private/local.json --all
+```
+
+Full order is `network`, `membership`, `publication`, `recovery`.
+`applications` groups membership and publication. `isolation` groups network
+and recovery. A single scenario still provisions the authenticated guest.
+Each app starts fresh and must disappear after reset while the owner's
+control remains readable. Membership checks nonowner status before, during
+and after a Manager grant.
+
+Publication and recovery require JDK 21 and a trusted matching pinned build
+in `../loomspan-cloud/execution-engine/target` with the Boot JAR and
+`pinned-framework.json`. The suite verifies the wrapper and starter hashes
+and compiles its own echo executor. The original guard entrypoint checks
+the marker before a read-only Java wrapper starts PropertiesLauncher with
+the fixture JAR. See the engine evidence for separate fixture and wrapper
+digests. Scenario runs use a five-second completion grace. No model is used.
+Each check confirms A and B, rejects an unknown executor and verifies B again.
+Recovery deletes only the guest launcher Pod, checks new Pod and JVM
+identities and expects B on the first invocation after automatic restoration.
+
+Read `selection`, `checks`, application steps, publication digests and
+`cleanup` in the private report. A pass requires all selected checks and
+teardown. The network case pairs TCP and UDP probes on 8080 and 2049 with
+ordinary controls in the guest. A private delivery incident stops further
+checks. This isolated Pod probe does not cover extension egress. Public
+connectivity, hosted Supabase and email remain connected gaps. No release
+credit is granted. To exercise two full runs with a retained checkout build,
+use the following command on an authorized disposable guest host.
+
+```sh
+LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_regressions.GuestLive -v
+```
+
 ## Authenticated scenarios
 
 Use a synchronous consumer under the suite lock. Supply a function that

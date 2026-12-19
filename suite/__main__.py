@@ -6,6 +6,7 @@ import sys
 from . import fixtures
 from .environment import Environment, locked
 from .report import Report, reason
+from .regressions import CASES, GROUPS
 from .runner import CLOUD, SCENARIOS, run, run_cloud, select
 
 
@@ -13,6 +14,13 @@ class Parser(argparse.ArgumentParser):
     def error(self, message):
         # argparse normally quotes rejected arguments verbatim.
         super().error("invalid arguments, see --help")
+
+
+class SelectOnce(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest):
+            parser.error("duplicate selection")
+        setattr(namespace, self.dest, values if self.nargs != 0 else True)
 
 
 def main(argv=None):
@@ -29,6 +37,10 @@ def main(argv=None):
     command = commands.add_parser("cloud")
     command.add_argument("case", choices=CLOUD)
     command.add_argument("--config", required=True)
+    choice = command.add_mutually_exclusive_group()
+    choice.add_argument("--scenario", choices=CASES, action=SelectOnce)
+    choice.add_argument("--group", choices=GROUPS, action=SelectOnce)
+    choice.add_argument("--all", action=SelectOnce, nargs=0)
     command = commands.add_parser("run")
     command.add_argument("--name", help="reuse an existing environment")
     command.add_argument("--retain-on-failure", action="store_true")
@@ -37,11 +49,17 @@ def main(argv=None):
     choice.add_argument("--group", choices=sorted({s.group for s in SCENARIOS.values()}))
     choice.add_argument("--all", action="store_true")
     args = parser.parse_args(argv)
+    if args.operation == "cloud":
+        selection = (args.scenario,) if args.scenario else GROUPS.get(args.group, CASES if args.all else ())
+        if bool(selection) != (args.case == "regressions"):
+            parser.error("invalid selection")
     try:
         with locked():
             if args.operation == "cloud":
                 report = Report()
                 print(report.path, flush=True)
+                if selection:
+                    return run_cloud(report, args.case, args.config, selection)
                 return run_cloud(report, args.case, args.config)
             if args.operation == "run":
                 chosen = select(args.scenario, args.group)

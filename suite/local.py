@@ -411,7 +411,7 @@ class Local:
               "engine-privileges")
         return dict(uid=10001, capabilities=[], seccomp="filter", noNewPrivileges=True)
 
-    def engine_probe(self, persistent=False, scenario_grace=False):
+    def engine_probe(self, persistent=False, scenario_grace=False, executor=False):
         """Isolated image test only. Never label a node or publish an engine service."""
         ns = "loomspan-engine"
         profile = json.loads(self.profile.read_text())
@@ -463,15 +463,28 @@ class Local:
             container["name"] = "execution-engine"
             spec["securityContext"]["fsGroup"] = 10001
             volumes[1] = dict(name="traces", persistentVolumeClaim=dict(claimName="traces"))
+        evidence = {}
+        if executor:
+            from .regressions import install
+            evidence = install(self, spec)
+        self.launch = (spec, labels, revision)
+        self.start_engine()
+        return dict(image=self.release.images["engine"], revision=revision, readiness="snapshot-mtls",
+                    scope="authenticated" if persistent else "isolated-image-only",
+                    traces="encrypted" if persistent else "emptyDir", **evidence)
+
+    def start_engine(self):
+        ns = "loomspan-engine"
+        spec, labels, revision = self.launch
         self.apply("Pod", "suite-launcher", spec, ns, labels=labels)
         wait(lambda: ready(self.get("pod", "suite-launcher", ns)), "guarded-engine-readiness")
         pod = self.get("pod", "suite-launcher", ns)
         check(pod["spec"]["nodeName"] == self.node["name"] and pod["spec"]["runtimeClassName"] == GUARD
               and pod["status"]["containerStatuses"][0]["restartCount"] == 0, "engine-placement")
         self.kube("-n", ns, "exec", "suite-launcher", "--", "/app/snapshot-readiness.sh")
-        return dict(image=self.release.images["engine"], revision=revision, readiness="snapshot-mtls",
-                    scope="authenticated" if persistent else "isolated-image-only",
-                    traces="encrypted" if persistent else "emptyDir")
+        if any(v["name"] == "executor" for v in spec["volumes"]):
+            marker = self.kube("-n", ns, "exec", "suite-launcher", "--", "cat", "/sys/class/net/lo/ifalias")
+            check(marker.decode().strip() == revision, "engine-marker")
 
     def storage(self):
         self.execute("sh", "-ec", "systemctl is-active iscsid; command -v mount.nfs4; "
@@ -535,7 +548,8 @@ class Local:
         return results
 
 
-def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False):
+def run_local(report, config, qualify=False, authenticated=False, consumer=None, *, scenario_grace=False,
+              regressions=()):
     env = VirtualMachine("cloud-" + report.id)
     names = ("release", "cluster", "network", "administrator", "workloads", "ingress",
              "certificates", "tls", "database", "prepare", "sandbox", "engine-probe",
@@ -555,6 +569,10 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
     if authenticated:
         group.update(scope="local-authenticated", configuration="CLOUD.md#authenticated-guest",
                      releaseCredit=False)
+    if regressions:
+        check(authenticated and not qualify and consumer is None, "requires-disposable")
+        group.update(selection=regressions, connectedGaps=["public-control", "supabase", "email"],
+                     checks={case: dict(status="skipped", reason="blocked") for case in regressions})
     report.data["environments"].append(group)
     report.save()
 
@@ -644,6 +662,9 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             if steps["cluster"]["status"] == "pass":
                 if authenticated:
                     fixture = Fixture(lab)
+                    if regressions:
+                        fixture.checks = group["checks"]
+                        consumer = fixture.regressions
                     fixture.scenario_grace = scenario_grace and consumer is not None
                     if fixture.scenario_grace:
                         group.update(completionGrace="5s")
@@ -658,6 +679,8 @@ def run_local(report, config, qualify=False, authenticated=False, consumer=None,
             report.data["error"] = reason(exc)
         finally:
             group["gaps"] = [name for name in names if steps[name]["status"] != "pass"]
+            if regressions and any(c["status"] != "pass" for c in group["checks"].values()):
+                report.data.setdefault("error", "regressions-incomplete")
             if authenticated and group["gaps"]:
                 report.data.setdefault("error", "authenticated-incomplete")
                 blocker = group["gaps"][0]

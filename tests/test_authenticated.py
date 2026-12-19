@@ -197,6 +197,7 @@ class Contracts(unittest.TestCase):
         profile = self.work/"profile"
         profile.write_text('{"DNS":"10.43.0.10"}')
         lab = Mock(profile=profile, node=dict(name="test"))
+        lab.start_engine.side_effect = lambda: Local.start_engine(lab)
         lab.release.images = dict(engine="chosen")
         lab.execute.return_value = b"guard"
         lab.get.return_value = dict(spec=dict(nodeName="test", runtimeClassName="loomspan-guard"),

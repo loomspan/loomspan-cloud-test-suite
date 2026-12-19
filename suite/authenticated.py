@@ -123,6 +123,7 @@ class Session:
 
 class Fixture:
     scenario_grace = False
+    checks = None
 
     def __init__(self, lab):
         self.lab = lab
@@ -132,6 +133,11 @@ class Fixture:
         actions = dict(database=lambda: lab.database(encrypted=True),
                        engine=lambda: lab.engine_probe(persistent=True, scenario_grace=self.scenario_grace),
                        followup=lambda: self.followup(consumer))
+        if self.checks:
+            if "network" in self.checks:
+                actions["sandbox"] = lambda: self.case("network", lambda: lab.qualify(self.report))
+            if {"publication", "recovery"} & self.checks.keys():
+                actions["engine"] = lambda: lab.engine_probe(persistent=True, scenario_grace=True, executor=True)
         for name in STAGES:
             if name in actions:
                 yield name, actions[name]
@@ -244,10 +250,14 @@ class Fixture:
         return rows[0]
 
     def mounts(self):
-        self.uids = {}
+        self.uids, self.volumes = self.inspect_mounts()
+        return dict.fromkeys(CLAIMS, "encrypted-rwo")
+
+    def inspect_mounts(self):
+        uids, volumes = {}, {}
         for name, (ns, _, paths) in CLAIMS.items():
             pod = self.pod(name)
-            self.uids[name] = pod["metadata"]["uid"]
+            uids[name] = pod["metadata"]["uid"]
             spec = pod["spec"]
             mounts = {m["mountPath"] for m in spec["containers"][0]["volumeMounts"]
                       if m["name"] == name and not m.get("readOnly")}
@@ -255,7 +265,69 @@ class Fixture:
                       for v in spec["volumes"]) and mounts == set(paths),
                   "mount-"+name)
             self.lab.verify_volume(name, ns, "rwo")
-        return dict.fromkeys(CLAIMS, "encrypted-rwo")
+            volumes[name] = self.lab.get("pvc", name, ns)["spec"]["volumeName"]
+        return uids, volumes
+
+    def replace(self):
+        from .virtual import VirtualMachine
+        lab = self.lab
+        env = lab.env
+        check(self.checks and self.checks.get("recovery", {}).get("status") == "running"
+              and type(env) is VirtualMachine and env.created and env.name == "cloud-"+self.report.id
+              and env.state["external"] is False and env.server == lab.server, "requires-disposable")
+        env.verify()
+        self.health()
+        before = dict(pod=self.uids["traces"], instance=self.instance)
+        pod = lab.get("pod", "suite-launcher", ENGINE)
+        check(pod["metadata"]["uid"] == before["pod"], "engine-stale")
+        lab.kube("-n", ENGINE, "delete", "pod", "suite-launcher", "--wait=true", "--timeout=32s")
+        lab.start_engine()
+        lab.privileges()
+        uids, volumes = self.inspect_mounts()
+        check(volumes == self.volumes and uids["traces"] != before["pod"]
+              and uids == dict(self.uids, traces=uids["traces"]), "replacement-drift")
+
+        def observe():
+            engine = self.pod("traces")
+            check(engine["metadata"]["uid"] == uids["traces"], "engine-stale")
+            return connected(self.logs(), engine)
+
+        wait(observe, "replacement-connection")
+        instance = observe()
+        check(instance != self.instance and self.jwks() == self.fingerprint, "replacement-identity")
+        self.uids, self.instance = uids, instance
+        self.health()
+        return dict(before=before, after=dict(pod=uids["traces"], instance=instance))
+
+    def case(self, name, action):
+        result = self.checks[name]
+        result.clear()
+        result.update(status="running")
+        self.report.save()
+        try:
+            evidence = action()
+            result.update(status="pass")
+            return evidence
+        except BaseException:
+            result.update(status="fail")
+            raise
+        finally:
+            self.report.save()
+
+    def regressions(self, session):
+        from .regressions import membership, publication
+
+        def exercise(name):
+            with session.scenarios.application(name) as app:
+                self.checks[name].update(application=app.app)
+                if name == "membership":
+                    membership(app)
+                else:
+                    publication(app, self if name == "recovery" else None)
+
+        for name in self.checks:
+            if name != "network":
+                self.case(name, lambda: exercise(name))
 
     def observe(self):
         pods = {name: self.pod(name) for name in CLAIMS}
