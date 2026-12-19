@@ -153,6 +153,10 @@ Run `python3 -m suite cloud local-upgrade --config /private/upgrade.json`
 to [rehearse a reviewed Cloud image change and rollback](CLOUD.md#local-upgrade)
 on one populated guest with two verified checkout builds.
 
+Run `python3 -m suite cloud local-recovery --config /private/recovery.json`
+to [restore a populated backup on a replacement guest](CLOUD.md#local-recovery)
+using one verified checkout build.
+
 Run `python3 -m suite cloud regressions --config /private/local.json --all`
 for [local regression scenarios](CLOUD.md#local-regressions) covering guarded
 network access, membership, deterministic Java extension updates, rejection

@@ -18,6 +18,8 @@ RUN mkdir -p /etc/modules-load.d \
     && systemctl enable systemd-networkd ssh iscsid \
     && printf '[Unit]\nAfter=network-online.target iscsid.service\nWants=network-online.target\n[Service]\nDelegate=yes\nKillMode=process\nRestart=on-failure\nExecStart=/usr/local/bin/k3s server --disable=servicelb,metrics-server,local-storage --flannel-iface=eth0 --node-ip=10.0.2.15 --resolv-conf=/etc/k3s-resolv.conf --disable-default-registry-endpoint --pause-image=docker.io/rancher/mirrored-pause:3.6\n[Install]\nWantedBy=multi-user.target\n' >/etc/systemd/system/k3s.service \
     && systemctl enable k3s
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nfs-kernel-server \
+    && systemctl disable nfs-server
 COPY --from=k3s /bin/k3s /bin/containerd-shim-runc-v2 /bin/runc /usr/local/bin/
 COPY --from=k3s /bin/cni /usr/bin/cni
 COPY --from=k3s /var/lib/rancher/k3s/data/cni /var/lib/rancher/k3s/data/cni

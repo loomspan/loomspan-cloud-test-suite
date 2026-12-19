@@ -240,6 +240,59 @@ The [local installer limitations](#local-installer) apply, including no release
 qualification credit. To exercise combined and targeted runs in separate guests,
 use `LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_maintenance.GuestLive -v`.
 
+## Local recovery
+
+Use the [local installer prerequisites](#local-installer) and one retained
+checkout build. Provide the passing build report ID in an absolute, private
+mode 0600 JSON file outside Git.
+
+```json
+{"source":"checkout","candidate":"RUN"}
+```
+
+```sh
+python3 -m suite cloud local-recovery --config /private/recovery.json
+```
+
+The suite provisions two disconnected KVM guests in sequence. Allow time
+for two complete image imports. Capacity checks apply separately to each.
+The first guest runs Initialize and the [maintenance application](#local-maintenance)
+through its first successful invocation. The suite suspends retention,
+drains jobs and stops the backend and engine. It dumps PostgreSQL and takes
+full Longhorn backups of the encrypted shared and history volumes. Each guest
+has a private NFS server on its temporary disk. It exports backups only to
+the Longhorn manager and instance manager Pod addresses on its own node.
+No host share, cluster credentials or backup path is needed.
+
+The dump and Longhorn archive travel over the private guest channel into
+process memory, with limits of 128 MiB for PostgreSQL and 256 MiB for
+Longhorn. The suite keeps the volume passphrase
+separate and checks the set against the original installation, volume and
+snapshot identities and captured bytes. The `reject` stage exercises missing
+and substituted components before recovery. Source destruction and work
+directory cleanup must succeed before the replacement can start.
+
+The replacement repeats guard verification and promotion with new node and
+cluster identities. It restores the database and both volumes, checks the
+protected variable key and SQLite files including sidecars through read-only
+mounts, then passes both detached handles to the packaged Recover command.
+It verifies fresh credentials, health, isolation and retention scheduling.
+Compare `populate` and `continuity` for the same application and publication,
+Manager access, quotas, variable and exact prior history. The first new
+invocation must return the expected result and increase history from one to
+two. Recovery never creates or republishes the application.
+
+The private report records the source and replacement environment names,
+set ID, blocked stages, work directories, transfer and cleanup outcomes.
+Both applications are disposed of with each owned guest. After interruption,
+check each journal and use `python3 -m suite destroy NAME` only for a surviving
+owned journal from this run. A failed or interrupted work directory cleanup
+can leave a private passphrase file. Verify the recorded directory identity
+and ownership before removing any leftovers. Never delete by wildcard.
+Retry from a fresh run. Local simulated services and guest image overrides
+provide no release qualification credit. The opt-in end-to-end test is
+`LOOMSPAN_KVM=1 LOOMSPAN_CANDIDATE=RUN python3 -m unittest tests.test_local_recovery.GuestLive -v`.
+
 ## Local upgrade
 
 Use the [local installer prerequisites](#local-installer) and

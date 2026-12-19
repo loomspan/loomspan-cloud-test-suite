@@ -111,7 +111,7 @@ class InstalledFixture(Fixture):
         lab.verify_volume("db", "default", "rwo")
         return dict(evidence, encrypted=True, dependencies=lab.dependencies, longhornReplicas=1)
 
-    def inputs(self):
+    def operator_secrets(self):
         lab = self.lab
         lab.apply("Certificate", "ingress", dict(secretName="ingress", dnsNames=[HOST],
                   usages=["server auth"], issuerRef=dict(kind="ClusterIssuer", name=ISSUER)),
@@ -126,6 +126,10 @@ class InstalledFixture(Fixture):
                 --from-file=password=/run/db-password --from-file=ca.crt=/run/database.pem
         """)
         self.password = lab.work/"passphrase"
+
+    def inputs(self):
+        self.operator_secrets()
+        lab = self.lab
         self.config = lab.work/"initial.yaml"
         for path, data in [(self.password, token_hex(32)), (self.config, CONFIG)]:
             path.touch(mode=0o600, exist_ok=False)
@@ -221,6 +225,10 @@ class InstalledFixture(Fixture):
                         Image=getattr(self, "bootstrap_image", self.release.images["backend"]), IngressSecret="ingress",
                         PostgresSecret="postgres", PasswordKey="password", CAKey="ca.crt",
                         Capacity="1Gi", HistoryCapacity="1Gi")
+        if hasattr(self, "recovered"):
+            expected.update(ConfigDigest="", Recovery=self.recovered,
+                            Capacity=self.recovered["Shared"]["Capacity"],
+                            HistoryCapacity=self.recovered["History"]["Capacity"])
         check(record["Version"] == 1 and record["Complete"] is True and state["immutable"] is True
               and uid(state) == installation and record["Inputs"] == expected
               and len(entries) == len(record["Entries"]), "bootstrap-record")
@@ -304,7 +312,14 @@ class InstalledFixture(Fixture):
             if stage == "trace":
                 check(uid(pv) == entries["pv/loomspan-engine-traces"]["UID"], "trace-binding")
                 continue
-            check(spec["capacity"]["storage"] == facts["capacity"] == "1Gi"
+            quantities = ("1Gi",)
+            if hasattr(self, "recovered"):
+                source = self.recovered[stage.title()]
+                check(source["Capacity"] == "1073741824"
+                      and spec["csi"]["volumeHandle"] == facts["volumeHandle"] == source["Handle"]
+                      and facts["volumeUID"] == source["UID"], "recovered-binding")
+                quantities += (source["Capacity"],)
+            check(spec["capacity"]["storage"] == facts["capacity"] in quantities
                   and all(spec["csi"][ref] == dict(namespace=MGMT, name="loomspan-volume-passphrase")
                           for ref in ("nodeStageSecretRef", "nodePublishSecretRef", "nodeExpandSecretRef")),
                   "storage-key-reference")
